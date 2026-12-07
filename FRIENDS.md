@@ -58,6 +58,12 @@ and your other devices pick them up. You can skip them and add them later.
   **Cover photo**, or **Search** with the format set to DVD or Blu-ray (it looks films up on Wikipedia).
   If you scan a film's barcode first, the app keeps it with the entry.
 
+## Where things are
+
+Type a location under **📍 Putting these on** on the Add screen (for example "Living room · Shelf 2"
+or "Box 3"). It sticks, so you can scan a whole shelf in a row. Filter the library by location,
+and when you scan something you already own, AART tells you where it is. Rename locations in **Settings**.
+
 ## Browsing
 
 **Library → 3D shelf** shows your collection as real cases (jewel cases, sleeves, tapes, keep cases).

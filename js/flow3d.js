@@ -34,6 +34,7 @@ function caseHtml(a, shape, s) {
         <div class="bdt">${esc(a.format || '')}${details ? ` · ${details}` : ''}</div>
         ${a.pressing ? `<div class="bdt">${esc(a.pressing)}</div>` : ''}
         ${a.notes ? `<div class="bn">${esc(a.notes)}</div>` : ''}
+        ${a.location ? `<div class="bdt">📍 ${esc(a.location)}</div>` : ''}
         ${a.barcode ? `<div class="bc">${esc(a.barcode)}</div>` : ''}
       </div></div>
       <div class="face side l">${spine}</div>

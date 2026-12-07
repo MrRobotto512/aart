@@ -103,7 +103,9 @@ label > input, label > select, label > textarea { margin-top: 4px; display: bloc
 
 /* ---- library ---- */
 .lib-controls { display: grid; gap: 10px; margin-bottom: 16px; }
-.lib-controls .row { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+.lib-controls .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.lib-controls .row .seg-mini { margin-right: auto; }
+.lib-controls .row select { max-width: 48%; }
 #q { font-size: 16px; padding: 12px 14px; }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .chips::-webkit-scrollbar { display: none; }
@@ -112,7 +114,7 @@ label > input, label > select, label > textarea { margin-top: 4px; display: bloc
 .chips button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
 .chips button.on b { color: var(--bg); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 22px 18px; }
-@media (max-width: 700px) { .grid { grid-template-columns: repeat(2, 1fr); gap: 16px 12px; } }
+@media (max-width: 700px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
 .card { color: var(--text); display: block; }
 .card:hover .cover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 .cover { position: relative; aspect-ratio: 1; background: var(--bg3); border-radius: 6px; overflow: hidden; transition: transform .15s, box-shadow .15s; box-shadow: 0 2px 8px rgba(0,0,0,.4); display: grid; place-items: center; }
@@ -123,6 +125,7 @@ label > input, label > select, label > textarea { margin-top: 4px; display: bloc
 .meta { padding-top: 8px; }
 .meta .t { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta .a { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta .l { color: var(--muted); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta .s { color: var(--muted); font-size: 12px; margin-top: 3px; display: flex; gap: 6px; align-items: center; }
 .badge { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; }
 .badge.vinyl { background: rgba(232,163,61,.15); color: var(--vinyl); }
@@ -141,7 +144,7 @@ label > input, label > select, label > textarea { margin-top: 4px; display: bloc
 .tabs { display: flex; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 12px; max-width: 480px; }
 .tabs button { flex: 1; font: 600 14px var(--font); color: var(--muted); background: none; border: 0; padding: 8px; border-radius: 8px; cursor: pointer; }
 .tabs button.on { background: var(--bg3); color: var(--text); }
-#bc { font-size: 20px; letter-spacing: .08em; font-family: ui-monospace, Menlo, monospace; }
+#bc { font-size: 18px; letter-spacing: .08em; font-family: ui-monospace, Menlo, monospace; }
 .photo-pick .snap { max-width: 260px; width: 100%; border-radius: 8px; display: block; margin-bottom: 4px; }
 .cands { display: grid; gap: 8px; margin-bottom: 12px; }
 .cand { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; color: var(--text); font: inherit; cursor: pointer; }
@@ -245,6 +248,7 @@ details summary { cursor: pointer; margin-top: 8px; }
   input, select, textarea { font-size: 16px; } /* stops iOS zooming into fields */
   h1 { font-size: 21px; }
   .chips { margin: 0 -14px; padding: 0 14px; }
+  .lib-controls .row select { flex: 1 1 130px; max-width: none; }
   .tabs { max-width: none; }
   .tabs button { padding: 8px 4px; font-size: 13px; }
   .covers { gap: 10px; }
@@ -344,3 +348,11 @@ details summary { cursor: pointer; margin-top: 8px; }
 .f3d-info .inline { justify-content: center; }
 @media (max-width: 700px) { .f3d-stage { margin: 0 -14px; } .f3d-info .inline .btn { flex: 0 0 auto; } }
 @media (prefers-reduced-motion: reduce) { .case3d, .case3d .record { transition: none; } }
+
+/* ---- locations ---- */
+.loc-pick { margin-top: 14px; }
+.loclist { list-style: none; padding: 0; margin: 0; }
+.loclist li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.loclist li > span { min-width: 0; overflow-wrap: anywhere; }
+.cover.tall { aspect-ratio: 2 / 3; width: 100%; max-width: 340px; }
+@media (max-width: 700px) { .cover.tall { width: 72%; justify-self: center; } }

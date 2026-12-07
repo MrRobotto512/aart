@@ -20,6 +20,12 @@ const creatorLabel = (f) => (isVideo(f) ? 'Director' : 'Artist');
 const fmtOptions = (selected, anyLabel) => (anyLabel !== undefined ? `<option value="">${anyLabel}</option>` : '')
   + FORMATS.map((f) => `<option ${f === selected ? 'selected' : ''}>${f}</option>`).join('');
 const badge = (f) => (f ? `<span class="badge ${fmtClass(f)}">${esc(f)}</span>` : '');
+// Storage locations ("Living room shelf 2", "Box 3"). The last one used sticks, so a whole shelf can be scanned in a row.
+const NO_LOC = '__none';
+const locations = () => [...new Set(lib.all().map((a) => (a.location || '').trim()).filter(Boolean))].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+const stickyLocation = () => localStorage.getItem('aart.location') || '';
+const setStickyLocation = (v) => localStorage.setItem('aart.location', (v || '').trim());
+const locDatalist = () => `<datalist id="locList">${locations().map((l) => `<option value="${esc(l)}">`).join('')}</datalist>`;
 const CONDITIONS = ['', 'Mint (M)', 'Near Mint (NM)', 'Very Good Plus (VG+)', 'Very Good (VG)', 'Good (G)', 'Poor (P)', 'Sealed'];
 
 // ---------- toasts ----------
@@ -77,7 +83,7 @@ async function connectDrive() {
     const me = await drive.whoami();
     if (await lib.useAccount(me.emailAddress)) {
       settings.resetShared();
-      bulk = { rows: [], running: false, format: '' };
+      bulk = { rows: [], running: false, format: '', location: '' };
     }
     toast(`Connected as ${me.emailAddress}`, 'ok');
     await settings.pullShared().catch(() => {});
@@ -126,7 +132,7 @@ function coverHtml(a, cls = '') {
 function observeImages(root = view) { $$('img[data-ref],img[data-remote]', root).forEach((img) => io.observe(img)); }
 
 // ---------- library ----------
-const libState = { q: '', format: '', sort: 'artist', view: localStorage.getItem('aart.view') || 'grid' };
+const libState = { q: '', format: '', loc: '', sort: 'artist', view: localStorage.getItem('aart.view') || 'grid' };
 let libScroll = 0;
 
 function sortKey(s) { return String(s || '').toLowerCase().replace(/^the\s+/, ''); }
@@ -135,9 +141,11 @@ function filtered() {
   const terms = libState.q.toLowerCase().split(/\s+/).filter(Boolean);
   let list = lib.all();
   if (libState.format) list = list.filter((a) => a.format === libState.format);
+  if (libState.loc === NO_LOC) list = list.filter((a) => !(a.location || '').trim());
+  else if (libState.loc) list = list.filter((a) => (a.location || '').trim() === libState.loc);
   if (terms.length) {
     list = list.filter((a) => {
-      const hay = [a.artist, a.title, a.label, a.catno, a.barcode, a.year, a.notes, a.pressing, a.country, a.format].join(' ').toLowerCase();
+      const hay = [a.artist, a.title, a.label, a.catno, a.barcode, a.year, a.notes, a.pressing, a.country, a.format, a.location].join(' ').toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
   }
@@ -146,6 +154,9 @@ function filtered() {
     title: (x, y) => sortKey(x.title).localeCompare(sortKey(y.title)),
     year: (x, y) => (y.year || '').localeCompare(x.year || ''),
     added: (x, y) => (y.addedAt || '').localeCompare(x.addedAt || ''),
+    location: (x, y) => (x.location ? 0 : 1) - (y.location ? 0 : 1)
+      || (x.location || '').localeCompare(y.location || '', undefined, { numeric: true })
+      || sortKey(x.artist).localeCompare(sortKey(y.artist)) || sortKey(x.title).localeCompare(sortKey(y.title)),
   }[libState.sort];
   return list.sort(by);
 }
@@ -173,14 +184,25 @@ function renderLibrary() {
         </div>
         <select id="sort" aria-label="Sort">
           <option value="artist">Artist / director</option><option value="title">Title</option>
-          <option value="year">Year (newest)</option><option value="added">Recently added</option>
+          <option value="year">Year (newest)</option><option value="added">Recently added</option><option value="location">Location</option>
         </select>
+        <select id="loc" aria-label="Location" hidden></select>
       </div>
     </div>
     <div id="grid" class="${libState.view === '3d' ? '' : 'grid'}"></div>`;
   $('#sort').value = libState.sort;
   $('#nudgeX')?.addEventListener('click', (e) => { localStorage.setItem('aart.keysNudgeDismissed', '1'); e.target.closest('.notice').remove(); });
+  const drawLocs = () => {
+    const sel = $('#loc');
+    if (!sel) return;
+    const locs = locations();
+    if (libState.loc && libState.loc !== NO_LOC && !locs.includes(libState.loc)) libState.loc = '';
+    sel.hidden = !locs.length;
+    sel.innerHTML = `<option value="">All locations</option>${locs.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('')}<option value="${NO_LOC}">No location set</option>`;
+    sel.value = libState.loc;
+  };
   const drawChips = () => {
+    drawLocs();
     const box = $('.chips');
     if (!box) return;
     box.innerHTML = chipsHtml();
@@ -201,14 +223,16 @@ function renderLibrary() {
       <a class="card" href="#/album/${esc(a.id)}">
         ${coverHtml(a)}
         <div class="meta"><div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist)}</div>
-        <div class="s">${badge(a.format)}${esc(a.year || '')}</div></div>
-      </a>`).join('') : `<p class="muted">Nothing matches “${esc(libState.q)}”.</p>`;
+        <div class="s">${badge(a.format)}${esc(a.year || '')}</div>
+        ${a.location && !libState.loc ? `<div class="l">📍 ${esc(a.location)}</div>` : ''}</div>
+      </a>`).join('') : `<p class="muted">Nothing matches${libState.q ? ` “${esc(libState.q)}”` : ' these filters'}.</p>`;
     observeImages(grid);
   };
   draw();
   let t;
   $('#q').addEventListener('input', (e) => { libState.q = e.target.value; clearTimeout(t); t = setTimeout(draw, 80); });
   $('#sort').addEventListener('change', (e) => { libState.sort = e.target.value; draw(); });
+  $('#loc').addEventListener('change', (e) => { libState.loc = e.target.value; draw(); });
   drawChips();
   $$('.seg-mini button').forEach((b) => b.addEventListener('click', () => {
     libState.view = b.dataset.v;
@@ -247,7 +271,7 @@ function renderAdd() {
     <section class="panel">
       ${s.mode === 'barcode' ? `
         <form id="bcForm" class="inline">
-          <input id="bc" inputmode="numeric" autocomplete="off" placeholder="Scan or type a UPC / EAN" value="${esc(s.barcode)}">
+          <input id="bc" inputmode="numeric" autocomplete="off" placeholder="Scan or type barcode" value="${esc(s.barcode)}">
           <button class="btn primary">Look up</button>
         </form>
         <button id="camScan" class="btn wide">📷 Scan with camera</button>
@@ -269,13 +293,15 @@ function renderAdd() {
           <input id="artist" placeholder="${isVideo(s.format) ? 'Director (optional)' : 'Artist'}" value="${esc(s.artist)}" autocomplete="off">
           <button class="btn primary">Search</button>
         </form>` : ''}
+      <label class="loc-pick">📍 Putting these on<input id="addLoc" list="locList" placeholder="Location, e.g. Shelf 2 (optional)" value="${esc(stickyLocation())}" autocomplete="off"></label>${locDatalist()}
     </section>
-    ${dupes.length ? `<div class="notice warn">You already have this barcode: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>`).join(', ')}. You can still add another copy.</div>` : ''}
+    ${dupes.length ? `<div class="notice warn"><span>You already have this: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>${d.location ? ` <b>(📍 ${esc(d.location)})</b>` : ''}`).join(', ')}. You can still add another copy.</span></div>` : ''}
     ${s.busy ? `<div class="notice busy"><span class="spinner"></span>${esc(s.busy)}</div>` : ''}
     ${s.errors.length ? `<div class="notice err">${s.errors.map(esc).join('<br>')}</div>` : ''}
     <div id="results">${renderCandidates()}</div>`;
 
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => { const code = addState.barcode; resetAdd(b.dataset.mode); addState.barcode = code; renderAdd(); }));
+  $('#addLoc')?.addEventListener('change', (e) => setStickyLocation(e.target.value));
   $('#bcForm')?.addEventListener('submit', (e) => { e.preventDefault(); lookupBarcode($('#bc').value); });
   $('#camScan')?.addEventListener('click', async () => {
     const code = await openCamera('scan');
@@ -390,7 +416,7 @@ function pickCandidate(c) {
       format: base.format || addState.format || st.defaultFormat,
       year: base.year || '', label: base.label || '', catno: base.catno || '',
       barcode: base.barcode || addState.barcode || '', country: base.country || '',
-      pressing: c?.formatText || '', condition: '', notes: '',
+      pressing: c?.formatText || '', condition: '', notes: '', location: stickyLocation(),
       mbid: c?.mbid || null, discogsId: c?.discogsId || null, wikiTitle: c?.wikiTitle || null,
       coverRemote: c?.coverUrl || null, cover: null, photos: [],
     },
@@ -459,6 +485,7 @@ function renderConfirm() {
           <label>Barcode<input name="barcode" inputmode="numeric" value="${esc(a.barcode)}"></label>
           <label>Condition<select name="condition">${CONDITIONS.map((c) => `<option value="${esc(c)}" ${a.condition === c ? 'selected' : ''}>${c || '—'}</option>`).join('')}</select></label>
         </div>
+        <label>📍 Location<input name="location" list="locList" placeholder="Where it lives, e.g. Living room shelf 2, Box 3" value="${esc(a.location || '')}" autocomplete="off"></label>${locDatalist()}
         <label>Edition<input name="pressing" placeholder='e.g. 180g reissue, Criterion, steelbook, 4K + Blu-ray' value="${esc(a.pressing)}"></label>
         <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
         <div class="actions">
@@ -546,14 +573,15 @@ async function saveDraft() {
   if (!form.reportValidity()) return;
   const fd = new FormData(form);
   const a = { ...draft.album };
-  for (const k of ['artist', 'title', 'format', 'year', 'country', 'label', 'catno', 'barcode', 'condition', 'pressing', 'notes']) a[k] = String(fd.get(k) ?? '').trim();
+  for (const k of ['artist', 'title', 'format', 'year', 'country', 'label', 'catno', 'barcode', 'condition', 'pressing', 'notes', 'location']) a[k] = String(fd.get(k) ?? '').trim();
   $('#saveBtn').disabled = true;
   try {
     if (draft.useMine && draft.photoBlob) a.cover = await lib.addImage(await scanner.resizeImage(draft.photoBlob, 600, 0.85));
     else if (draft.coverBlob) a.cover = await lib.addImage(await scanner.resizeImage(draft.coverBlob, 600, 0.85));
     if (draft.photoBlob) a.photos = [...(a.photos || []), await lib.addImage(draft.photoBlob)];
     await lib.save(a);
-    toast(`Saved ${a.artist} — ${a.title}`, 'ok');
+    if (draft.isNew && a.location) setStickyLocation(a.location);
+    toast(`Saved ${a.artist} — ${a.title}${a.location ? ` · 📍 ${a.location}` : ''}`, 'ok');
     const r = draft.returnTo;
     if (draft.isNew && r === '/add') resetAdd(addState.mode);
     if (r === '/bulk') bulkResolved(a.barcode);
@@ -571,15 +599,15 @@ function renderDetail(id) {
   const a = lib.get(id);
   if (!a) { view.innerHTML = '<p class="muted">Not found.</p><a class="btn" href="#/">Back</a>'; return; }
   const rows = [['Format', a.format], ['Year', a.year], [isVideo(a.format) ? 'Studio' : 'Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
-    ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
+    ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Location', a.location], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
   view.innerHTML = `
     <a class="back" href="#/">← Library</a>
     <div class="detail">
-      ${coverHtml(a, 'big')}
+      ${coverHtml(a, isVideo(a.format) ? 'big tall' : 'big')}
       <div>
         <h1>${esc(a.title)}</h1>
         <h2 class="artist">${a.artist && isVideo(a.format) ? '<span class="muted small">Directed by</span> ' : ''}${esc(a.artist)}</h2>
-        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Location' ? `<a href="#/" data-loc="${esc(v)}">📍 ${esc(v)}</a>` : esc(v)}</dd>`).join('')}</dl>
         ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}
         <div class="links">
           ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz ↗</a>` : ''}
@@ -594,6 +622,7 @@ function renderDetail(id) {
     </div>
     ${a.photos?.length ? `<h2>Your copy</h2><div class="photos">${a.photos.map((p) => `<img alt="" data-ref="${esc(p)}">`).join('')}</div>` : ''}`;
   observeImages();
+  $('[data-loc]')?.addEventListener('click', (e) => { libState.loc = e.currentTarget.dataset.loc; libState.q = ''; libState.format = ''; });
   $('#del').addEventListener('click', async () => {
     if (!confirm(`Delete “${a.title}” from your library? Its images go to the Google Drive trash.`)) return;
     await lib.remove(a.id);
@@ -604,9 +633,9 @@ function renderDetail(id) {
 
 // ---------- bulk ----------
 // rows: { code, status: queued|working|added|review|missing|owned|error, note, candidates }
-let bulk = { rows: [], running: false, format: '' };
+let bulk = { rows: [], running: false, format: '', location: '' };
 
-async function saveBulk() { await kv.set('bulk', { rows: bulk.rows.map(({ candidates, ...r }) => r), format: bulk.format }); }
+async function saveBulk() { await kv.set('bulk', { rows: bulk.rows.map(({ candidates, ...r }) => r), format: bulk.format, location: bulk.location }); }
 
 function addBulkCodes(text) {
   const have = new Set(bulk.rows.map((r) => r.code));
@@ -639,6 +668,7 @@ function renderBulk() {
         <button id="addCodes" class="btn">Add to list</button>
         <label class="muted">If format is unknown:
           <select id="bfmt">${fmtOptions(bulk.format, 'Ask me')}</select></label>
+        <label class="muted">📍 Location<input id="bloc" list="locList" placeholder="optional" value="${esc(bulk.location || '')}" autocomplete="off"></label>${locDatalist()}
         <button id="run" class="btn primary" ${bulk.running ? 'disabled' : ''}>${bulk.running ? 'Running…' : 'Start lookups'}</button>
         <button id="clearDone" class="btn ghost">Clear finished</button>
       </div>
@@ -658,6 +688,7 @@ function renderBulk() {
     renderBulk();
   });
   $('#bfmt').addEventListener('change', (e) => { bulk.format = e.target.value; saveBulk(); });
+  $('#bloc').addEventListener('change', (e) => { bulk.location = e.target.value.trim(); saveBulk(); });
   $('#run').addEventListener('click', runBulk);
   $('#clearDone').addEventListener('click', () => { bulk.rows = bulk.rows.filter((r) => !['added', 'owned'].includes(r.status)); saveBulk(); renderBulk(); });
   $$('[data-rm]').forEach((b) => b.addEventListener('click', () => { bulk.rows.splice(+b.dataset.rm, 1); saveBulk(); renderBulk(); }));
@@ -703,7 +734,7 @@ async function runBulk() {
           const cover = await lookup.fetchCover(pick);
           await lib.save({
             id: lib.uid(), artist: pick.artist, title: pick.title, format, year: pick.year, label: pick.label, catno: pick.catno,
-            barcode: pick.barcode || row.code, country: pick.country, pressing: pick.formatText, condition: '', notes: '',
+            barcode: pick.barcode || row.code, country: pick.country, pressing: pick.formatText, condition: '', notes: '', location: bulk.location || '',
             mbid: pick.mbid || null, discogsId: pick.discogsId || null, coverRemote: cover || pick.source === 'discogs' ? pick.coverUrl : null,
             cover: cover ? await lib.addImage(await scanner.resizeImage(cover, 600, 0.85)) : null, photos: [],
           });
@@ -759,6 +790,13 @@ async function renderSettings() {
       <label>Default format<select id="df">${fmtOptions(st.defaultFormat)}</select></label>
     </section>
     <section class="panel">
+      <h2>Locations</h2>
+      ${locations().length ? `<p class="muted small">Rename a location to move everything in it. Clear the name to remove it from those items.</p>
+        <ul class="loclist">${locations().map((l) => `<li><span>📍 ${esc(l)} <span class="muted">· ${lib.all().filter((a) => (a.location || '').trim() === l).length}</span></span>
+          <button class="btn small ghost" data-rename="${esc(l)}">Rename</button></li>`).join('')}</ul>`
+        : '<p class="muted small">No locations yet. Set one on the Add screen (it sticks while you scan a whole shelf) or when editing an item.</p>'}
+    </section>
+    <section class="panel">
       <h2>Backup</h2>
       <p class="muted">${lib.all().length} items.</p>
       <button id="exp" class="btn">Download library.json</button>
@@ -771,6 +809,16 @@ async function renderSettings() {
     sessionStorage.removeItem('aart.focusKeys');
     $('#keys').scrollIntoView({ block: 'start' });
   }
+  $$('[data-rename]').forEach((b) => b.addEventListener('click', async () => {
+    const from = b.dataset.rename;
+    const to = prompt(`Rename “${from}” to:`, from);
+    if (to === null || to.trim() === from) return;
+    const items = lib.all().filter((a) => (a.location || '').trim() === from);
+    for (const a of items) await lib.save({ ...a, location: to.trim() });
+    if (stickyLocation() === from) setStickyLocation(to);
+    toast(to.trim() ? `Moved ${items.length} to “${to.trim()}”` : `Cleared the location from ${items.length}`, 'ok');
+    renderSettings();
+  }));
   saveField('#cam', 'cameraId'); saveField('#auto', 'autoCamera'); saveField('#df', 'defaultFormat');
   $('#clientId').addEventListener('change', async (e) => {
     settings.set({ clientId: e.target.value.trim() });

@@ -38,17 +38,17 @@ The camera only works on `https://` pages, so the app has to be hosted.
 ## 3. Gemini API key (cover recognition)
 
 1. Go to <https://aistudio.google.com/apikey> and create a key (you can pick the same AART project).
-2. In Google Cloud **Credentials**, open that key → **Application restrictions: Websites** →
-   add `https://<your-username>.github.io/*` and `http://localhost:8765/*`.
-   This stops anyone else using it even though it lives in your browser.
-3. Paste it into the app's **Settings → Gemini API key**. It's saved to Drive, so your
+2. If Google Cloud lets you, open that key in **Credentials** → **Application restrictions: Websites** and
+   add `https://<your-username>.github.io/*` and `http://localhost:8765/*`. (Keys made in AI Studio are
+   sometimes tied to a service account and the option is greyed out; that's fine for a personal app.)
+3. Paste it into the app's **Settings → Free keys → Gemini key**. It's saved to Drive, so your
    other devices pick it up after you connect Drive.
 
 ## 4. Discogs token (optional fallback)
 
 1. Create an account at <https://www.discogs.com/>.
 2. <https://www.discogs.com/settings/developers> → **Generate new token**.
-3. Paste it into **Settings → Discogs personal token**.
+3. Paste it into **Settings → Free keys → Discogs token**.
 
 ## Using it
 
