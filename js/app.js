@@ -5,6 +5,7 @@ import * as lookup from './lookup.js';
 import * as gemini from './gemini.js';
 import * as scanner from './scanner.js';
 import { kv } from './db.js';
+import { VERSION } from './version.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -65,7 +66,12 @@ function renderSync(state) {
 async function connectDrive() {
   try {
     await drive.connect();
-    toast('Google Drive connected', 'ok');
+    const me = await drive.whoami();
+    if (await lib.useAccount(me.emailAddress)) {
+      settings.resetShared();
+      bulk = { rows: [], running: false, format: '' };
+    }
+    toast(`Connected as ${me.emailAddress}`, 'ok');
     await settings.pullShared().catch(() => {});
     await lib.sync();
     if (location.hash.startsWith('#/settings')) renderSettings();
@@ -676,14 +682,15 @@ async function renderSettings() {
   const connected = drive.isConnected();
   const cams = await scanner.listCameras().catch(() => []);
   const state = lib.getState();
+  const acct = await lib.account();
   view.innerHTML = `
     <h1>Settings</h1>
     <section class="panel">
       <h2>Google Drive</h2>
-      <p class="muted">${connected ? `Connected. Your library lives in the <b>AART</b> folder in My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — albums are only saved on this device until you connect.'}</p>
+      <p class="muted">${connected ? `Connected${acct ? ` as <b>${esc(acct)}</b>` : ''}. Your library lives in the <b>AART</b> folder in your My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — albums are only saved on this device until you connect.'}</p>
       <label>Google OAuth Client ID<input id="clientId" value="${esc(st.clientId)}" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off"></label>
       <div class="inline">
-        ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
+        ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect / switch account</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
       </div>
     </section>
     <section class="panel">
@@ -705,7 +712,8 @@ async function renderSettings() {
       <h2>Backup</h2>
       <p class="muted">${lib.all().length} albums.</p>
       <button id="exp" class="btn">Download library.json</button>
-    </section>`;
+    </section>
+    <p class="muted small">AART ${esc(VERSION)} · <a href="https://github.com/MrRobotto512/aart/blob/main/FRIENDS.md" target="_blank" rel="noopener">Getting started</a> · <a href="https://github.com/MrRobotto512/aart/releases" target="_blank" rel="noopener">What’s new</a></p>`;
   const saveField = (id, key) => $(id).addEventListener('change', (e) => settings.set({ [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim() }));
   saveField('#gk', 'geminiKey'); saveField('#gm', 'geminiModel'); saveField('#dt', 'discogsToken');
   saveField('#cam', 'cameraId'); saveField('#auto', 'autoCamera'); saveField('#df', 'defaultFormat');
@@ -788,7 +796,12 @@ async function boot() {
 
   const clientId = settings.get().clientId;
   if (clientId) await drive.prepare(clientId).catch((e) => console.warn(e));
-  if (drive.isConnected()) { settings.pullShared().catch(() => {}); lib.sync(); }
+  if (drive.isConnected()) {
+    // Older installs didn't record the account; note it now.
+    if (!(await lib.account())) await drive.whoami().then((me) => lib.useAccount(me.emailAddress)).catch(() => {});
+    settings.pullShared().catch(() => {});
+    lib.sync();
+  }
   else lib.sync(); // sets the right status
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && drive.isConnected()) { settings.pullShared().catch(() => {}); lib.sync(); } });
   window.addEventListener('online', () => lib.sync());

@@ -29,6 +29,12 @@ export function set(patch, { share = true } = {}) {
 
 let sharedFileId = null;
 
+// Forget the previous person's keys when someone else signs in on this device.
+export function resetShared() {
+  sharedFileId = null;
+  set(Object.fromEntries(SHARED.filter((k) => k !== 'geminiModel').map((k) => [k, ''])), { share: false });
+}
+
 async function pushShared() {
   if (!drive.isConnected()) return;
   const data = Object.fromEntries(SHARED.map((k) => [k, current[k]]));

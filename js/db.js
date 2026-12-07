@@ -41,4 +41,5 @@ export const images = {
   get: (key) => tx('images', 'readonly', (s) => s.get(key)),
   set: (key, blob) => tx('images', 'readwrite', (s) => s.put(blob, key)),
   del: (key) => tx('images', 'readwrite', (s) => s.delete(key)),
+  clear: () => tx('images', 'readwrite', (s) => s.clear()),
 };

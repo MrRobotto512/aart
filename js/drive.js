@@ -107,6 +107,12 @@ export class NotConnectedError extends Error {
   constructor() { super('Google Drive is not connected'); this.name = 'NotConnectedError'; }
 }
 
+// The signed-in Google account, used to keep libraries of different people apart.
+export async function whoami() {
+  const res = await api(`${API}/about?fields=user(emailAddress,displayName)`);
+  return (await res.json()).user || {};
+}
+
 const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 async function findOne(query) {

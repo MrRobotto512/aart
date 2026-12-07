@@ -38,6 +38,27 @@ export async function load() {
   emit();
 }
 
+// When a different Google account signs in on this device, drop the previous
+// person's local copy so libraries never mix. Returns true if data was cleared.
+export async function useAccount(email) {
+  const prev = await kv.get('account');
+  await kv.set('account', email);
+  if (!prev || prev === email) return false;
+  state.albums = [];
+  state.lastSync = null;
+  await persist();
+  await kv.del('lastSync');
+  await kv.del('driveFolders');
+  await kv.del('bulk');
+  await images.clear();
+  urlCache.forEach((u) => URL.revokeObjectURL(u));
+  urlCache.clear();
+  emit();
+  return true;
+}
+
+export const account = () => kv.get('account');
+
 async function persist() {
   await kv.set('albums', state.albums);
 }
