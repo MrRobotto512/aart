@@ -5,11 +5,18 @@ in a folder called `AART`. Nobody else, including whoever runs the app, can see 
 
 App link: **https://mrrobotto512.github.io/aart/**
 
+<table>
+  <tr>
+    <td align="center"><a href="mailto:ryandroid956@gmail.com?subject=AART%20access%20request&body=Hi%21%20Please%20add%20me%20to%20AART.%20My%20Gmail%20address%20is%3A%20"><img src="docs/qr/aart-request-access.svg" width="180" alt="QR code: request access"></a><br><b>1. Request access</b><br><sub>Opens an email; add your Gmail and send</sub></td>
+    <td align="center"><a href="https://mrrobotto512.github.io/aart/"><img src="docs/qr/aart-app.svg" width="180" alt="QR code: open AART"></a><br><b>2. Open AART</b><br><sub>Once you've been added</sub></td>
+  </tr>
+</table>
+
 ## 1. Get access (one time)
 
 AART is a small private app, so Google only lets in people on its guest list.
-Send your **Gmail address** to the person who shared AART with you and wait until
-they confirm you've been added.
+Scan the **Request access** code above (or [tap here](mailto:ryandroid956@gmail.com?subject=AART%20access%20request&body=Hi%21%20Please%20add%20me%20to%20AART.%20My%20Gmail%20address%20is%3A%20)), add your
+**Gmail address** to the email and send it. Wait until you're told you've been added.
 
 ## 2. Open the app
 
