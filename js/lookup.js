@@ -1,4 +1,5 @@
-// Album metadata lookups: MusicBrainz (+ Cover Art Archive) first, Discogs as fallback.
+// Metadata lookups. Music: MusicBrainz (+ Cover Art Archive) first, Discogs as fallback.
+// Films (DVD / Blu-ray): Wikipedia, which needs no key and has posters.
 // Every lookup returns "candidates" in one shared shape.
 
 const MB = 'https://musicbrainz.org/ws/2';
@@ -25,9 +26,15 @@ function mbFetch(url) {
   return run;
 }
 
+export const FORMATS = ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray'];
+export const isVideo = (format) => format === 'DVD' || format === 'Blu-ray';
+
 export function guessFormat(text) {
   const t = String(text || '').toLowerCase();
+  if (/blu-?ray|\bbd\b|uhd/.test(t)) return 'Blu-ray';
+  if (/\bdvd/.test(t)) return 'DVD';
   if (/vinyl|\blp\b|12"|7"|10"/.test(t)) return 'Vinyl';
+  if (/cassette|\bcass\b|\bmc\b/.test(t)) return 'Cassette';
   if (/\bcd\b|compact disc|sacd|hdcd/.test(t)) return 'CD';
   return '';
 }
@@ -83,6 +90,9 @@ export async function mbSearch({ artist, title, format }) {
   if (artist) parts.push(`artist:(${luceneEscape(artist)})`);
   if (format === 'Vinyl') parts.push('format:("12\\" Vinyl" OR Vinyl OR "7\\" Vinyl" OR "10\\" Vinyl")');
   if (format === 'CD') parts.push('format:CD');
+  if (format === 'Cassette') parts.push('format:Cassette');
+  if (format === 'DVD') parts.push('format:"DVD-Video"');
+  if (format === 'Blu-ray') parts.push('format:Blu-ray');
   if (!parts.length) return [];
   const data = await mbFetch(`${MB}/release/?query=${encodeURIComponent(parts.join(' AND '))}&fmt=json&limit=20`);
   return (data.releases || []).map(mbCandidate);
@@ -149,7 +159,7 @@ export async function discogsSearch({ artist, title, format }, token) {
   const p = new URLSearchParams({ type: 'release', per_page: '20' });
   if (artist) p.set('artist', artist);
   if (title) p.set('release_title', title);
-  if (format) p.set('format', format);
+  if (format) p.set('format', format === 'Blu-ray' ? 'Blu-ray' : format);
   const data = await discogsFetch(`/database/search?${p}`, token);
   return (data.results || []).map(discogsCandidate);
 }
@@ -172,9 +182,47 @@ export async function byBarcode(code, { discogsToken } = {}) {
   return { candidates: list, errors };
 }
 
+// --- Films via Wikipedia (no key; CORS allowed with origin=*) ---
+function wikiCandidate(p, format) {
+  const desc = p.description || '';
+  const year = (desc.match(/\b(19|20)\d{2}\b/) || [''])[0];
+  const by = (desc.match(/\bby\s+(.+)$/i) || [, ''])[1];
+  return {
+    source: 'wikipedia',
+    wikiTitle: p.title,
+    artist: by,
+    title: p.title.replace(/\s*\((?:\d{4}\s+)?(?:[\w\s-]+\s)?film\)$/i, '').replace(/\s*\(TV series\)$/i, ''),
+    year, country: '', label: '', catno: '', barcode: '',
+    formatText: format || '', format: format || '',
+    tracks: null, note: desc, official: 1,
+    coverUrl: p.thumbnail?.source || null, coverFallbackUrl: null,
+  };
+}
+
+export async function filmSearch({ title, artist, format }) {
+  if (!title) return [];
+  const q = `${title} ${artist || ''} film`.trim();
+  const url = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search'
+    + `&gsrsearch=${encodeURIComponent(q)}&gsrlimit=10&prop=pageimages|description&piprop=thumbnail&pithumbsize=600&pilicense=any`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Wikipedia error ${res.status}`);
+  const pages = Object.values((await res.json()).query?.pages || {}).sort((a, b) => a.index - b.index);
+  // Keep actual works (a year in the description, or a "(film)" style title), not lists or people.
+  const filmish = pages.filter((p) => !/\bborn\b|\(\d{4}\s*[–-]\s*\d{4}\)|\b(?:actor|actress|producer|screenwriter|filmmaker|company)\b/i.test(p.description || '') && /film|movie|television|tv series|miniseries|concert|documentary|anime/i.test(p.description || '')
+    && (/\b(19|20)\d{2}\b/.test(p.description || '') || /\((?:[^)]*\s)?(?:film|TV series|miniseries)\)$/i.test(p.title)));
+  return filmish.map((p) => wikiCandidate(p, format));
+}
+
 export async function search(query, { discogsToken } = {}) {
   const errors = [];
   let list = [];
+  if (isVideo(query.format)) {
+    try { list = await filmSearch(query); } catch (e) { errors.push(e.message); }
+    if (discogsToken) { // concert films and music DVDs live on Discogs
+      try { list = list.concat((await discogsSearch(query, discogsToken)).slice(0, 6)); } catch (e) { errors.push(e.message); }
+    }
+    return { candidates: list, errors };
+  }
   try { list = await mbSearch(query); } catch (e) { errors.push(e.message); }
   if (discogsToken) {
     try {

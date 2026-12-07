@@ -4,6 +4,7 @@ import * as settings from './settings.js';
 import * as lookup from './lookup.js';
 import * as gemini from './gemini.js';
 import * as scanner from './scanner.js';
+import * as flow3d from './flow3d.js';
 import { kv } from './db.js';
 import { VERSION } from './version.js';
 
@@ -12,6 +13,13 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isTouch = matchMedia('(pointer: coarse)').matches;
+const { FORMATS, isVideo } = lookup;
+const FMT_CLASS = { Vinyl: 'vinyl', CD: 'cd', Cassette: 'cass', DVD: 'dvd', 'Blu-ray': 'bd' };
+const fmtClass = (f) => FMT_CLASS[f] || '';
+const creatorLabel = (f) => (isVideo(f) ? 'Director' : 'Artist');
+const fmtOptions = (selected, anyLabel) => (anyLabel !== undefined ? `<option value="">${anyLabel}</option>` : '')
+  + FORMATS.map((f) => `<option ${f === selected ? 'selected' : ''}>${f}</option>`).join('');
+const badge = (f) => (f ? `<span class="badge ${fmtClass(f)}">${esc(f)}</span>` : '');
 const CONDITIONS = ['', 'Mint (M)', 'Near Mint (NM)', 'Very Good Plus (VG+)', 'Very Good (VG)', 'Good (G)', 'Poor (P)', 'Sealed'];
 
 // ---------- toasts ----------
@@ -118,7 +126,7 @@ function coverHtml(a, cls = '') {
 function observeImages(root = view) { $$('img[data-ref],img[data-remote]', root).forEach((img) => io.observe(img)); }
 
 // ---------- library ----------
-const libState = { q: '', format: '', sort: 'artist' };
+const libState = { q: '', format: '', sort: 'artist', view: localStorage.getItem('aart.view') || 'grid' };
 let libScroll = 0;
 
 function sortKey(s) { return String(s || '').toLowerCase().replace(/^the\s+/, ''); }
@@ -143,60 +151,76 @@ function filtered() {
 }
 
 function renderLibrary() {
-  const total = lib.all().length;
-  const vinyl = lib.all().filter((a) => a.format === 'Vinyl').length;
-  const cd = lib.all().filter((a) => a.format === 'CD').length;
+  const chipsHtml = () => {
+    const all = lib.all();
+    const counts = Object.fromEntries(FORMATS.map((f) => [f, all.filter((a) => a.format === f).length]));
+    const shown = FORMATS.filter((f) => counts[f] || libState.format === f);
+    return `<button data-f="" class="${libState.format === '' ? 'on' : ''}">All <b>${all.length}</b></button>
+        ${shown.map((f) => `<button data-f="${f}" class="${libState.format === f ? 'on' : ''}">${f} <b>${counts[f]}</b></button>`).join('')}`;
+  };
   const missing = missingKeys();
   const nudge = missing.length && !localStorage.getItem('aart.keysNudgeDismissed');
   view.innerHTML = `
     ${nudge ? `<div class="notice setup"><span>Finish setup: add your free ${missing.map((d) => d.title).join(' and ')} (about 2 minutes).</span>
       <a class="btn small primary" href="#/settings/keys">Set up</a><button class="btn small ghost" id="nudgeX" aria-label="Dismiss">Later</button></div>` : ''}
     <div class="lib-controls">
-      <input id="q" type="search" placeholder="Search artist, album, label, catalog #, barcode…" value="${esc(libState.q)}" autocomplete="off">
+      <input id="q" type="search" placeholder="Search title, artist, director, label, barcode…" value="${esc(libState.q)}" autocomplete="off">
+      <div class="chips" role="group" aria-label="Format">${chipsHtml()}</div>
       <div class="row">
-        <div class="chips">
-          <button data-f="" class="${libState.format === '' ? 'on' : ''}">All <b>${total}</b></button>
-          <button data-f="Vinyl" class="${libState.format === 'Vinyl' ? 'on' : ''}">Vinyl <b>${vinyl}</b></button>
-          <button data-f="CD" class="${libState.format === 'CD' ? 'on' : ''}">CD <b>${cd}</b></button>
+        <div class="seg-mini" role="group" aria-label="View">
+          <button data-v="grid" class="${libState.view === 'grid' ? 'on' : ''}">▦ Grid</button>
+          <button data-v="3d" class="${libState.view === '3d' ? 'on' : ''}">◫ 3D shelf</button>
         </div>
         <select id="sort" aria-label="Sort">
-          <option value="artist">Artist</option><option value="title">Album</option>
+          <option value="artist">Artist / director</option><option value="title">Title</option>
           <option value="year">Year (newest)</option><option value="added">Recently added</option>
         </select>
       </div>
     </div>
-    <div id="grid" class="grid"></div>`;
+    <div id="grid" class="${libState.view === '3d' ? '' : 'grid'}"></div>`;
   $('#sort').value = libState.sort;
   $('#nudgeX')?.addEventListener('click', (e) => { localStorage.setItem('aart.keysNudgeDismissed', '1'); e.target.closest('.notice').remove(); });
+  const drawChips = () => {
+    const box = $('.chips');
+    if (!box) return;
+    box.innerHTML = chipsHtml();
+    $$('button', box).forEach((b) => b.addEventListener('click', () => { libState.format = b.dataset.f; drawChips(); draw(); }));
+  };
   const draw = () => {
     const list = filtered();
     const grid = $('#grid');
     if (!grid) return;
     if (!lib.all().length) {
       grid.innerHTML = `<div class="empty"><h2>Your shelf is empty</h2>
-        <p>Scan a barcode, snap a cover, or search to add your first record.</p>
-        <a class="btn primary" href="#/add">Add an album</a> <a class="btn" href="#/bulk">Bulk add barcodes</a></div>`;
+        <p>Scan a barcode, snap a cover, or search to add your first record, tape or film.</p>
+        <a class="btn primary" href="#/add">Add something</a> <a class="btn" href="#/bulk">Bulk add barcodes</a></div>`;
       return;
     }
+    if (libState.view === '3d') { flow3d.show(grid, list); return; }
     grid.innerHTML = list.length ? list.map((a) => `
       <a class="card" href="#/album/${esc(a.id)}">
         ${coverHtml(a)}
         <div class="meta"><div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist)}</div>
-        <div class="s">${a.format ? `<span class="badge ${a.format === 'CD' ? 'cd' : 'vinyl'}">${esc(a.format)}</span>` : ''}${esc(a.year || '')}</div></div>
-      </a>`).join('') : `<p class="muted">No albums match “${esc(libState.q)}”.</p>`;
+        <div class="s">${badge(a.format)}${esc(a.year || '')}</div></div>
+      </a>`).join('') : `<p class="muted">Nothing matches “${esc(libState.q)}”.</p>`;
     observeImages(grid);
   };
   draw();
   let t;
   $('#q').addEventListener('input', (e) => { libState.q = e.target.value; clearTimeout(t); t = setTimeout(draw, 80); });
   $('#sort').addEventListener('change', (e) => { libState.sort = e.target.value; draw(); });
-  $$('.chips button').forEach((b) => b.addEventListener('click', () => {
-    libState.format = b.dataset.f;
-    $$('.chips button').forEach((x) => x.classList.toggle('on', x === b));
+  drawChips();
+  $$('.seg-mini button').forEach((b) => b.addEventListener('click', () => {
+    libState.view = b.dataset.v;
+    localStorage.setItem('aart.view', libState.view);
+    $$('.seg-mini button').forEach((x) => x.classList.toggle('on', x === b));
+    flow3d.hide();
+    $('#grid').className = libState.view === '3d' ? '' : 'grid';
     draw();
   }));
-  if (!isTouch && !libState.q) $('#q').focus({ preventScroll: true });
-  const unsub = lib.onChange(() => { if (lib.getState().status !== 'syncing') draw(); });
+  onLeave(() => flow3d.hide());
+  if (!isTouch && !libState.q && libState.view !== '3d') $('#q').focus({ preventScroll: true });
+  const unsub = lib.onChange(() => { if (lib.getState().status !== 'syncing') { drawChips(); draw(); } });
   const saveScroll = () => { libScroll = window.scrollY; };
   window.addEventListener('scroll', saveScroll, { passive: true });
   onLeave(() => { unsub(); window.removeEventListener('scroll', saveScroll); });
@@ -214,7 +238,7 @@ function renderAdd() {
   const s = addState;
   const dupes = s.barcode ? lib.findByBarcode(s.barcode) : [];
   view.innerHTML = `
-    <h1>Add an album</h1>
+    <h1>Add to your library</h1>
     <div class="tabs">
       <button data-mode="barcode" class="${s.mode === 'barcode' ? 'on' : ''}">Barcode</button>
       <button data-mode="photo" class="${s.mode === 'photo' ? 'on' : ''}">Cover photo</button>
@@ -236,16 +260,14 @@ function renderAdd() {
           ${s.photoUrl ? `<img class="snap" src="${s.photoUrl}" alt="Your photo">` : ''}
           <button id="snap" class="btn primary wide">📷 ${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
           <label class="btn wide">Choose an existing photo<input id="pickFile" type="file" accept="image/*" hidden></label>
-          <p class="hint">Gemini reads the cover, then we look the album up.</p>
+          <p class="hint">Works for records, CDs, tapes, DVDs and Blu-rays: Gemini reads the cover, then we look it up.</p>
         </div>` : ''}
       ${s.mode === 'text' || (s.mode === 'photo' && (s.artist || s.title)) ? `
         <form id="txtForm" class="stack">
-          <input id="artist" placeholder="Artist" value="${esc(s.artist)}" autocomplete="off">
-          <input id="title" placeholder="Album title" value="${esc(s.title)}" autocomplete="off">
-          <div class="inline">
-            <select id="fmt"><option value="">Any format</option><option ${s.format === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${s.format === 'CD' ? 'selected' : ''}>CD</option></select>
-            <button class="btn primary">Search</button>
-          </div>
+          <select id="fmt" aria-label="Format">${fmtOptions(s.format, 'Music, any format')}</select>
+          <input id="title" placeholder="${isVideo(s.format) ? 'Movie or show title' : 'Album title'}" value="${esc(s.title)}" autocomplete="off">
+          <input id="artist" placeholder="${isVideo(s.format) ? 'Director (optional)' : 'Artist'}" value="${esc(s.artist)}" autocomplete="off">
+          <button class="btn primary">Search</button>
         </form>` : ''}
     </section>
     ${dupes.length ? `<div class="notice warn">You already have this barcode: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>`).join(', ')}. You can still add another copy.</div>` : ''}
@@ -253,7 +275,7 @@ function renderAdd() {
     ${s.errors.length ? `<div class="notice err">${s.errors.map(esc).join('<br>')}</div>` : ''}
     <div id="results">${renderCandidates()}</div>`;
 
-  $$('.tabs button').forEach((b) => b.addEventListener('click', () => { resetAdd(b.dataset.mode); renderAdd(); }));
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => { const code = addState.barcode; resetAdd(b.dataset.mode); addState.barcode = code; renderAdd(); }));
   $('#bcForm')?.addEventListener('submit', (e) => { e.preventDefault(); lookupBarcode($('#bc').value); });
   $('#camScan')?.addEventListener('click', async () => {
     const code = await openCamera('scan');
@@ -271,6 +293,16 @@ function renderAdd() {
   });
   $$('#results [data-pick]').forEach((b) => b.addEventListener('click', () => pickCandidate(s.candidates[+b.dataset.pick])));
   $('#manual')?.addEventListener('click', () => pickCandidate(null));
+  $$('[data-switch]').forEach((b) => b.addEventListener('click', () => {
+    Object.assign(addState, { mode: b.dataset.switch, candidates: null, errors: [] });
+    renderAdd();
+    if (b.dataset.switch === 'photo') $('#snap')?.click();
+  }));
+  $('#fmt')?.addEventListener('change', (e) => {
+    const v = isVideo(e.target.value);
+    $('#title').placeholder = v ? 'Movie or show title' : 'Album title';
+    $('#artist').placeholder = v ? 'Director (optional)' : 'Artist';
+  });
   $$('#results img[data-src]').forEach((img) => { img.src = img.dataset.src; img.onerror = () => { if (img.dataset.alt && img.src !== img.dataset.alt) img.src = img.dataset.alt; else img.remove(); }; });
   if (s.mode === 'barcode' && !isTouch && !s.candidates) $('#bc')?.focus();
 }
@@ -280,7 +312,8 @@ function renderCandidates() {
   if (!s.candidates) return '';
   const head = s.candidates.length
     ? `<h2>${s.candidates.length} match${s.candidates.length > 1 ? 'es' : ''} — pick your edition</h2>`
-    : '<h2>No matches found</h2>';
+    : `<h2>No matches found</h2>${s.mode === 'barcode' && s.barcode ? `<p class="muted">Films and some tapes aren't in the free barcode databases. Snap the cover or search by title instead; the barcode ${esc(s.barcode)} is kept with it.</p>
+      <div class="inline wrap"><button class="btn primary" data-switch="photo">📷 Photograph the cover</button><button class="btn" data-switch="text">Search by title</button></div>` : ''}`;
   return `${head}<div class="cands">${s.candidates.map((c, i) => `
     <button class="cand" data-pick="${i}">
       <div class="thumb"><img alt="" data-src="${esc(c.coverUrl ? c.coverUrl.replace('front-500', 'front-250') : '')}" data-alt="${esc(c.coverFallbackUrl || '')}"></div>
@@ -290,9 +323,9 @@ function renderCandidates() {
         <div class="d">${[c.year, c.country, c.formatText, c.label, c.catno].filter(Boolean).map(esc).join(' · ')}</div>
         ${c.note ? `<div class="d">${esc(c.note)}</div>` : ''}
       </div>
-      <span class="src">${c.source === 'discogs' ? 'Discogs' : 'MusicBrainz'}</span>
+      <span class="src">${{ discogs: 'Discogs', wikipedia: 'Wikipedia' }[c.source] || 'MusicBrainz'}</span>
     </button>`).join('')}</div>
-    <button id="manual" class="btn wide">None of these — enter details by hand</button>`;
+    <button id="manual" class="btn wide">${s.candidates.length ? 'None of these — enter details by hand' : 'Enter details by hand'}</button>`;
 }
 
 async function lookupBarcode(raw) {
@@ -311,7 +344,7 @@ async function lookupBarcode(raw) {
 }
 
 async function textSearch(q) {
-  if (!q.artist && !q.title) { toast('Enter an artist or album title', 'err'); return; }
+  if (!q.artist && !q.title) { toast('Enter a title or artist', 'err'); return; }
   Object.assign(addState, { ...q, candidates: null, errors: [], busy: 'Searching…' });
   renderAdd();
   const { candidates, errors } = await lookup.search(q, { discogsToken: settings.get().discogsToken });
@@ -358,7 +391,7 @@ function pickCandidate(c) {
       year: base.year || '', label: base.label || '', catno: base.catno || '',
       barcode: base.barcode || addState.barcode || '', country: base.country || '',
       pressing: c?.formatText || '', condition: '', notes: '',
-      mbid: c?.mbid || null, discogsId: c?.discogsId || null,
+      mbid: c?.mbid || null, discogsId: c?.discogsId || null, wikiTitle: c?.wikiTitle || null,
       coverRemote: c?.coverUrl || null, cover: null, photos: [],
     },
     candidate: c,
@@ -393,7 +426,7 @@ function renderConfirm() {
   const a = draft.album;
   const camOk = !isTouch && settings.get().autoCamera && !draft.photoBlob;
   view.innerHTML = `
-    <h1>${draft.isNew ? 'Confirm & save' : 'Edit album'}</h1>
+    <h1>${draft.isNew ? 'Confirm & save' : 'Edit'}</h1>
     <div class="confirm">
       <div class="covers">
         <figure><figcaption>Official artwork</figcaption><div id="official" class="cover big"></div></figure>
@@ -409,24 +442,24 @@ function renderConfirm() {
         </figure>
       </div>
       <form id="albumForm" class="fields">
-        <label>Artist<input name="artist" required value="${esc(a.artist)}"></label>
-        <label>Album<input name="title" required value="${esc(a.title)}"></label>
-        <div class="seg" role="radiogroup" aria-label="Format">
-          ${['Vinyl', 'CD'].map((f) => `<label><input type="radio" name="format" value="${f}" ${a.format === f ? 'checked' : ''}><span>${f}</span></label>`).join('')}
+        <div class="seg five" role="radiogroup" aria-label="Format">
+          ${FORMATS.map((f) => `<label><input type="radio" name="format" value="${f}" ${a.format === f ? 'checked' : ''}><span>${f}</span></label>`).join('')}
         </div>
+        <label><span id="creatorLbl">${creatorLabel(a.format)}</span><input name="artist" ${isVideo(a.format) ? '' : 'required'} value="${esc(a.artist)}"></label>
+        <label>Title<input name="title" required value="${esc(a.title)}"></label>
         <div class="two">
           <label>Year<input name="year" inputmode="numeric" value="${esc(a.year)}"></label>
           <label>Country<input name="country" value="${esc(a.country)}"></label>
         </div>
         <div class="two">
-          <label>Label<input name="label" value="${esc(a.label)}"></label>
+          <label><span id="labelLbl">${isVideo(a.format) ? 'Studio' : 'Label'}</span><input name="label" value="${esc(a.label)}"></label>
           <label>Catalog #<input name="catno" value="${esc(a.catno)}"></label>
         </div>
         <div class="two">
           <label>Barcode<input name="barcode" inputmode="numeric" value="${esc(a.barcode)}"></label>
           <label>Condition<select name="condition">${CONDITIONS.map((c) => `<option value="${esc(c)}" ${a.condition === c ? 'selected' : ''}>${c || '—'}</option>`).join('')}</select></label>
         </div>
-        <label>Pressing / edition<input name="pressing" placeholder='e.g. 2×12" 180g reissue, coloured vinyl' value="${esc(a.pressing)}"></label>
+        <label>Edition<input name="pressing" placeholder='e.g. 180g reissue, Criterion, steelbook, 4K + Blu-ray' value="${esc(a.pressing)}"></label>
         <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
         <div class="actions">
           <button type="button" id="cancel" class="btn ghost">Cancel</button>
@@ -438,6 +471,11 @@ function renderConfirm() {
   updateConfirmCovers();
   const form = $('#albumForm');
   form.addEventListener('submit', (e) => { e.preventDefault(); saveDraft(); });
+  $$('input[name=format]', form).forEach((r) => r.addEventListener('change', () => {
+    $('#creatorLbl').textContent = creatorLabel(r.value);
+    $('#labelLbl').textContent = isVideo(r.value) ? 'Studio' : 'Label';
+    form.artist.required = !isVideo(r.value);
+  }));
   $('#cancel').addEventListener('click', () => { const r = draft.returnTo; draft = null; go(r); });
   const setPhoto = (blob) => {
     draft.photoBlob = blob;
@@ -531,20 +569,21 @@ async function saveDraft() {
 // ---------- detail ----------
 function renderDetail(id) {
   const a = lib.get(id);
-  if (!a) { view.innerHTML = '<p class="muted">Album not found.</p><a class="btn" href="#/">Back</a>'; return; }
-  const rows = [['Format', a.format], ['Year', a.year], ['Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
-    ['Pressing', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
+  if (!a) { view.innerHTML = '<p class="muted">Not found.</p><a class="btn" href="#/">Back</a>'; return; }
+  const rows = [['Format', a.format], ['Year', a.year], [isVideo(a.format) ? 'Studio' : 'Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
+    ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
   view.innerHTML = `
     <a class="back" href="#/">← Library</a>
     <div class="detail">
       ${coverHtml(a, 'big')}
       <div>
         <h1>${esc(a.title)}</h1>
-        <h2 class="artist">${esc(a.artist)}</h2>
+        <h2 class="artist">${a.artist && isVideo(a.format) ? '<span class="muted small">Directed by</span> ' : ''}${esc(a.artist)}</h2>
         <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
         ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}
         <div class="links">
           ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz ↗</a>` : ''}
+          ${a.wikiTitle ? `<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/${encodeURIComponent(a.wikiTitle.replace(/ /g, '_'))}">Wikipedia ↗</a>` : ''}
           ${a.discogsId ? `<a target="_blank" rel="noopener" href="https://www.discogs.com/release/${esc(a.discogsId)}">Discogs ↗</a>` : ''}
         </div>
         <div class="actions">
@@ -599,7 +638,7 @@ function renderBulk() {
       <div class="inline">
         <button id="addCodes" class="btn">Add to list</button>
         <label class="muted">If format is unknown:
-          <select id="bfmt"><option value="">Ask me</option><option ${bulk.format === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${bulk.format === 'CD' ? 'selected' : ''}>CD</option></select></label>
+          <select id="bfmt">${fmtOptions(bulk.format, 'Ask me')}</select></label>
         <button id="run" class="btn primary" ${bulk.running ? 'disabled' : ''}>${bulk.running ? 'Running…' : 'Start lookups'}</button>
         <button id="clearDone" class="btn ghost">Clear finished</button>
       </div>
@@ -692,11 +731,12 @@ async function renderSettings() {
   const cams = await scanner.listCameras().catch(() => []);
   const state = lib.getState();
   const acct = await lib.account();
+  if (!location.hash.startsWith('#/settings')) return; // the user moved on while we were loading
   view.innerHTML = `
     <h1>Settings</h1>
     <section class="panel">
       <h2>Google Drive</h2>
-      <p class="muted">${connected ? `Connected${acct ? ` as <b>${esc(acct)}</b>` : ''}. Your library lives in the <b>AART</b> folder in your My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — albums are only saved on this device until you connect.'}</p>
+      <p class="muted">${connected ? `Connected${acct ? ` as <b>${esc(acct)}</b>` : ''}. Your library lives in the <b>AART</b> folder in your My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — your library is only saved on this device until you connect.'}</p>
       <label>Google OAuth Client ID<input id="clientId" value="${esc(st.clientId)}" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off"></label>
       <div class="inline">
         ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect / switch account</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
@@ -716,11 +756,11 @@ async function renderSettings() {
         ${cams.map((c, i) => `<option value="${esc(c.deviceId)}" ${c.deviceId === st.cameraId ? 'selected' : ''}>${esc(c.label || `Camera ${i + 1}`)}</option>`).join('')}</select></label>
       ${cams.length && !cams[0].label ? '<p class="muted small">Camera names appear after you allow camera access once.</p>' : ''}
       <label class="check"><input type="checkbox" id="auto" ${st.autoCamera ? 'checked' : ''}> Start the camera automatically on the confirm screen (computer only)</label>
-      <label>Default format<select id="df"><option ${st.defaultFormat === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${st.defaultFormat === 'CD' ? 'selected' : ''}>CD</option></select></label>
+      <label>Default format<select id="df">${fmtOptions(st.defaultFormat)}</select></label>
     </section>
     <section class="panel">
       <h2>Backup</h2>
-      <p class="muted">${lib.all().length} albums.</p>
+      <p class="muted">${lib.all().length} items.</p>
       <button id="exp" class="btn">Download library.json</button>
     </section>
     <p class="muted small">AART ${esc(VERSION)} · <a href="https://github.com/MrRobotto512/aart/blob/main/FRIENDS.md" target="_blank" rel="noopener">Getting started</a> · <a href="https://github.com/MrRobotto512/aart/releases" target="_blank" rel="noopener">What’s new</a></p>`;

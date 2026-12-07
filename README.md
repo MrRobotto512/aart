@@ -1,6 +1,6 @@
 # AART — physical music library
 
-A small web app for cataloguing a vinyl and CD collection from a phone or laptop.
+A small web app for cataloguing vinyl, CDs, cassettes, DVDs and Blu-rays from a phone or laptop.
 
 - Add albums by barcode (camera or USB/Bluetooth scanner), cover photo (Gemini), or text search
 - Metadata from MusicBrainz and Cover Art Archive, with Discogs as a fallback

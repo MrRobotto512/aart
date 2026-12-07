@@ -1,22 +1,26 @@
-// Identify an album from a photo of its cover using the Gemini API.
+// Identify a release (album or film) from a photo of its cover using the Gemini API.
 
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
-    artist: { type: 'STRING', description: 'Main artist or band name' },
-    title: { type: 'STRING', description: 'Album title' },
-    format: { type: 'STRING', enum: ['Vinyl', 'CD', 'Unknown'] },
-    label: { type: 'STRING', description: 'Record label if visible, else empty' },
+    kind: { type: 'STRING', enum: ['music', 'film'] },
+    artist: { type: 'STRING', description: 'Music: main artist or band. Film: director (empty if unknown)' },
+    title: { type: 'STRING', description: 'Album or film title' },
+    year: { type: 'STRING', description: 'Release year if known, else empty' },
+    format: { type: 'STRING', enum: ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', 'Unknown'] },
+    label: { type: 'STRING', description: 'Record label or film studio if visible, else empty' },
     catalogNumber: { type: 'STRING', description: 'Catalog number if visible, else empty' },
     barcode: { type: 'STRING', description: 'Barcode digits if visible, else empty' },
     confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
   },
-  required: ['artist', 'title', 'format', 'confidence'],
+  required: ['kind', 'artist', 'title', 'format', 'confidence'],
 };
 
-const PROMPT = `This is a photo of a physical music release (a vinyl record sleeve or a CD case/booklet).
-Identify the release. Read any text on the cover, spine or back. If text is stylised or missing, use your knowledge of album artwork to recognise it.
-Return the artist and album title as officially written. Guess the format from the object's shape (square 12" sleeve = Vinyl, jewel case or small digipak = CD).
+const PROMPT = `This is a photo of a physical media release: a vinyl record sleeve, a CD case or booklet, an audio cassette, a DVD case or a Blu-ray case.
+Identify it. Read any text on the cover, spine or back. If text is stylised or missing, use your knowledge of album and film artwork to recognise it.
+Return the title as officially written. For music, artist = the performing artist. For films and TV, artist = the director.
+Guess the format from the object: square 12" sleeve = Vinyl; jewel case or small digipak = CD; small plastic case with a folded card = Cassette;
+tall case with a blue band or "Blu-ray" logo at the top = Blu-ray; tall black or clear keep case with a "DVD" logo = DVD.
 If you cannot tell, give your best guess and set confidence to low.`;
 
 async function blobToBase64(blob) {

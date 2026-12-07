@@ -1,6 +1,6 @@
 # Getting started with AART
 
-AART catalogues your vinyl and CDs. Your library is stored in **your own Google Drive**,
+AART catalogues your vinyl, CDs, cassettes, DVDs and Blu-rays. Your library is stored in **your own Google Drive**,
 in a folder called `AART`. Nobody else, including whoever runs the app, can see it.
 
 App link: **https://mrrobotto512.github.io/aart/**
@@ -47,6 +47,14 @@ and your other devices pick them up. You can skip them and add them later.
 - **Cover photo:** **Add → Cover photo** (needs the Gemini key).
 - **Search:** **Add → Search** by artist and album title.
 - **Lots at once:** **Bulk** lets you paste or scan many barcodes in a row.
+- **Movies:** the free barcode databases mostly cover music, so for DVDs and Blu-rays use
+  **Cover photo**, or **Search** with the format set to DVD or Blu-ray (it looks films up on Wikipedia).
+  If you scan a film's barcode first, the app keeps it with the entry.
+
+## Browsing
+
+**Library → 3D shelf** shows your collection as real cases (jewel cases, sleeves, tapes, keep cases).
+Swipe, drag, scroll or use the arrow keys; tap the front case to flip it over, **Open** for details.
 
 ## Sharing a device
 
