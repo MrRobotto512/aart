@@ -29,6 +29,19 @@ async function blobToBase64(blob) {
   return btoa(binary);
 }
 
+// Cheap key check: asks for the model's details, which costs no quota.
+export async function checkKey(apiKey, model = 'gemini-flash-latest') {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`, {
+    headers: { 'x-goog-api-key': apiKey },
+  });
+  if (res.ok) return { ok: true, detail: (await res.json()).displayName || model };
+  const err = await res.json().catch(() => ({}));
+  const msg = err.error?.message || res.statusText;
+  if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, detail: `Key not accepted: ${msg}` };
+  if (res.status === 404) return { ok: false, detail: `Model “${model}” not found — check the model name` };
+  return { ok: false, detail: `Couldn't check right now (${res.status}). Try again in a minute.` };
+}
+
 export async function identify(blob, { apiKey, model }) {
   if (!apiKey) throw new Error('Add your Gemini API key in Settings to use cover recognition');
   const primary = model || 'gemini-flash-latest';

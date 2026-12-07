@@ -27,21 +27,18 @@ itself, nothing else in your Drive.
 
 While the app is in this "testing" stage, Google may ask you to sign in again about once a week.
 
-## 4. Optional: cover-photo recognition (free)
+## 4. Add your two free keys (about 2 minutes)
 
-To add an album by photographing its cover, AART uses Google's Gemini AI with **your own** key:
+After you connect Drive, the app takes you to **Settings → Free keys**. Each key has its own card:
 
-1. Go to <https://aistudio.google.com/apikey> and click **Create API key**.
-2. Copy it and paste it into **Settings → Gemini API key**, then click outside the box.
+1. Tap **Get a Gemini key** (or **Get a Discogs token**). It opens the right page.
+2. Create the key and copy it:
+   - **Gemini** (recognises albums from a cover photo): tap **Create API key**.
+   - **Discogs** (finds more barcodes): make a free Discogs account if you don't have one, then tap **Generate new token**.
+3. Come back to AART and tap **Paste**. The app checks the key straight away and shows **Working** when it's good.
 
-The free tier is plenty for a personal collection. The key is saved in your own Drive,
-so your other devices pick it up automatically.
-
-## 5. Optional: Discogs (finds more barcodes)
-
-1. Create a free account at <https://www.discogs.com>.
-2. Go to <https://www.discogs.com/settings/developers> → **Generate new token**.
-3. Paste it into **Settings → Discogs personal token**.
+Both are free and personal to you. They're saved in your own Drive, so you only do this once
+and your other devices pick them up. You can skip them and add them later.
 
 ## Adding albums
 

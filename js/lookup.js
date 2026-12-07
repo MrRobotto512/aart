@@ -128,6 +128,16 @@ async function discogsFetch(path, token) {
   return res.json();
 }
 
+// Key check: returns the Discogs username the token belongs to.
+export async function discogsCheck(token) {
+  try {
+    const me = await discogsFetch('/oauth/identity', token);
+    return { ok: true, detail: me.username ? `Signed in as ${me.username}` : 'Token works' };
+  } catch (e) {
+    return { ok: false, detail: e.message };
+  }
+}
+
 export async function discogsByBarcode(code, token) {
   if (!token) return [];
   const data = await discogsFetch(`/database/search?type=release&per_page=15&barcode=${encodeURIComponent(code)}`, token);

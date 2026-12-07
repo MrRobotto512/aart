@@ -74,6 +74,7 @@ async function connectDrive() {
     toast(`Connected as ${me.emailAddress}`, 'ok');
     await settings.pullShared().catch(() => {});
     await lib.sync();
+    if (missingKeys().length) { sessionStorage.setItem('aart.focusKeys', '1'); go('/settings/keys'); }
     if (location.hash.startsWith('#/settings')) renderSettings();
   } catch (e) {
     toast(e.message, 'err');
@@ -145,7 +146,11 @@ function renderLibrary() {
   const total = lib.all().length;
   const vinyl = lib.all().filter((a) => a.format === 'Vinyl').length;
   const cd = lib.all().filter((a) => a.format === 'CD').length;
+  const missing = missingKeys();
+  const nudge = missing.length && !localStorage.getItem('aart.keysNudgeDismissed');
   view.innerHTML = `
+    ${nudge ? `<div class="notice setup"><span>Finish setup: add your free ${missing.map((d) => d.title).join(' and ')} (about 2 minutes).</span>
+      <a class="btn small primary" href="#/settings/keys">Set up</a><button class="btn small ghost" id="nudgeX" aria-label="Dismiss">Later</button></div>` : ''}
     <div class="lib-controls">
       <input id="q" type="search" placeholder="Search artist, album, label, catalog #, barcode…" value="${esc(libState.q)}" autocomplete="off">
       <div class="row">
@@ -162,6 +167,7 @@ function renderLibrary() {
     </div>
     <div id="grid" class="grid"></div>`;
   $('#sort').value = libState.sort;
+  $('#nudgeX')?.addEventListener('click', (e) => { localStorage.setItem('aart.keysNudgeDismissed', '1'); e.target.closest('.notice').remove(); });
   const draw = () => {
     const list = filtered();
     const grid = $('#grid');
@@ -222,7 +228,10 @@ function renderAdd() {
         </form>
         <button id="camScan" class="btn wide">📷 Scan with camera</button>
         <p class="hint">${isTouch ? 'Point your camera at the barcode on the back.' : 'Your USB/Bluetooth scanner works anywhere in the app — just scan.'}</p>` : ''}
-      ${s.mode === 'photo' ? `
+      ${s.mode === 'photo' && !settings.get().geminiKey ? `
+        <p>Cover recognition needs your free Gemini key. It takes about a minute to set up.</p>
+        <a class="btn primary wide" href="#/settings/keys">Set up Gemini key</a>` : ''}
+      ${s.mode === 'photo' && settings.get().geminiKey ? `
         <div class="photo-pick">
           ${s.photoUrl ? `<img class="snap" src="${s.photoUrl}" alt="Your photo">` : ''}
           <button id="snap" class="btn primary wide">📷 ${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
@@ -693,12 +702,13 @@ async function renderSettings() {
         ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect / switch account</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
       </div>
     </section>
-    <section class="panel">
-      <h2>Lookups</h2>
-      <label>Gemini API key <span class="muted small">(cover recognition)</span><input id="gk" type="password" value="${esc(st.geminiKey)}" autocomplete="off"></label>
-      <label>Gemini model<input id="gm" value="${esc(st.geminiModel)}" autocomplete="off"></label>
-      <label>Discogs personal token <span class="muted small">(fallback when MusicBrainz has no match)</span><input id="dt" type="password" value="${esc(st.discogsToken)}" autocomplete="off"></label>
-      <p class="muted small">Keys are saved on this device and in AART/settings.json in your Drive, so your other devices get them after you sign in.</p>
+    <section class="panel" id="keys">
+      <h2>Free keys <span class="muted small">· about 2 minutes, one time</span></h2>
+      <p class="muted small">Both are free and personal to you. They're saved in your own Drive, so you only do this once and your other devices pick them up.</p>
+      ${KEY_DEFS.map((d) => keyCardHtml(d, st[d.field])).join('')}
+      <details class="small"><summary class="muted">Advanced</summary>
+        <label>Gemini model<input id="gm" value="${esc(st.geminiModel)}" autocomplete="off"></label>
+      </details>
     </section>
     <section class="panel">
       <h2>This device</h2>
@@ -715,7 +725,12 @@ async function renderSettings() {
     </section>
     <p class="muted small">AART ${esc(VERSION)} · <a href="https://github.com/MrRobotto512/aart/blob/main/FRIENDS.md" target="_blank" rel="noopener">Getting started</a> · <a href="https://github.com/MrRobotto512/aart/releases" target="_blank" rel="noopener">What’s new</a></p>`;
   const saveField = (id, key) => $(id).addEventListener('change', (e) => settings.set({ [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim() }));
-  saveField('#gk', 'geminiKey'); saveField('#gm', 'geminiModel'); saveField('#dt', 'discogsToken');
+  saveField('#gm', 'geminiModel');
+  KEY_DEFS.forEach(wireKeyCard);
+  if (location.hash.includes('keys') || sessionStorage.getItem('aart.focusKeys')) {
+    sessionStorage.removeItem('aart.focusKeys');
+    $('#keys').scrollIntoView({ block: 'start' });
+  }
   saveField('#cam', 'cameraId'); saveField('#auto', 'autoCamera'); saveField('#df', 'defaultFormat');
   $('#clientId').addEventListener('change', async (e) => {
     settings.set({ clientId: e.target.value.trim() });
@@ -730,6 +745,73 @@ async function renderSettings() {
     a.download = `aart-library-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
   });
+}
+
+// ---------- key setup ----------
+const KEY_DEFS = [
+  {
+    id: 'gemini', field: 'geminiKey', title: 'Gemini key', why: 'Recognise albums from a photo of the cover.',
+    url: 'https://aistudio.google.com/apikey', urlLabel: 'Get a Gemini key',
+    steps: ['Tap <b>Get a Gemini key</b> and sign in with your Google account.', 'Tap <b>Create API key</b>, then copy it.', 'Come back here and tap <b>Paste</b>.'],
+    check: (v) => gemini.checkKey(v, settings.get().geminiModel),
+  },
+  {
+    id: 'discogs', field: 'discogsToken', title: 'Discogs token', why: 'Finds barcodes that MusicBrainz doesn’t know.',
+    url: 'https://www.discogs.com/settings/developers', urlLabel: 'Get a Discogs token',
+    steps: ['Tap <b>Get a Discogs token</b> (create a free Discogs account first if you need one).', 'Tap <b>Generate new token</b>, then copy it.', 'Come back here and tap <b>Paste</b>.'],
+    check: (v) => lookup.discogsCheck(v),
+  },
+];
+
+function keyCardHtml(d, value) {
+  return `<div class="keycard" data-key="${d.id}">
+    <div class="kc-head"><b>${d.title}</b><span class="kc-status ${value ? 'set' : ''}">${value ? 'Saved' : 'Not set'}</span></div>
+    <p class="muted small">${d.why}</p>
+    <ol class="kc-steps small">${d.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
+    <div class="inline">
+      <a class="btn primary" href="${d.url}" target="_blank" rel="noopener">${d.urlLabel} ↗</a>
+      <button class="btn kc-paste" type="button">Paste</button>
+      ${value ? '<button class="btn ghost kc-test" type="button">Test</button><button class="btn ghost kc-clear" type="button">Remove</button>' : ''}
+    </div>
+    <input class="kc-input" type="password" placeholder="…or paste it here" autocomplete="off" value="${esc(value || '')}">
+    <p class="kc-msg small muted"></p>
+  </div>`;
+}
+
+function wireKeyCard(d) {
+  const card = $(`.keycard[data-key="${d.id}"]`);
+  const input = $('.kc-input', card);
+  const msg = $('.kc-msg', card);
+  const status = $('.kc-status', card);
+  const show = (text, cls) => { msg.textContent = text; msg.className = `kc-msg small ${cls}`; };
+  const apply = async (raw) => {
+    const v = String(raw || '').trim().replace(/^["']|["']$/g, '');
+    if (!v) { show('Nothing to paste — copy the key first.', 'err'); return; }
+    input.value = v;
+    show('Checking…', 'muted');
+    const r = await d.check(v);
+    if (r.ok) {
+      settings.set({ [d.field]: v });
+      status.textContent = 'Working'; status.className = 'kc-status ok';
+      show(`✓ ${r.detail}. Saved${drive.isConnected() ? ' to your Drive' : ' on this device'}.`, 'ok');
+      toast(`${d.title} saved`, 'ok');
+    } else {
+      status.textContent = 'Problem'; status.className = 'kc-status bad';
+      show(r.detail, 'err');
+    }
+  };
+  $('.kc-paste', card).addEventListener('click', async () => {
+    try { await apply(await navigator.clipboard.readText()); }
+    catch { input.focus(); show('Your browser blocked Paste. Long-press the box below and choose Paste.', 'err'); }
+  });
+  input.addEventListener('change', () => apply(input.value));
+  $('.kc-test', card)?.addEventListener('click', () => apply(settings.get()[d.field]));
+  $('.kc-clear', card)?.addEventListener('click', () => { settings.set({ [d.field]: '' }); renderSettings(); });
+}
+
+function missingKeys() {
+  const st = settings.get();
+  return KEY_DEFS.filter((d) => !st[d.field]);
 }
 
 // ---------- camera dialog ----------

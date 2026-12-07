@@ -207,3 +207,20 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .toast.ok { border-left: 3px solid var(--ok); }
 .toast.err { border-left: 3px solid var(--err); }
 .toast.out { opacity: 0; transform: translateY(8px); }
+
+/* ---- key setup ---- */
+.keycard { border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin: 12px 0; background: var(--bg); }
+.kc-head { display: flex; justify-content: space-between; align-items: center; }
+.kc-status { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--bg3); color: var(--muted); }
+.kc-status.set { color: var(--text); }
+.kc-status.ok { background: rgba(108,194,138,.15); color: var(--ok); }
+.kc-status.bad { background: #301612; color: var(--err); }
+.kc-steps { color: var(--muted); padding-left: 20px; margin: 6px 0 12px; }
+.kc-steps b { color: var(--text); }
+.kc-input { margin-top: 10px; }
+.kc-msg { margin: 8px 0 0; min-height: 1em; }
+.kc-msg.ok { color: var(--ok); }
+.kc-msg.err { color: var(--err); }
+.notice.setup { background: rgba(232,163,61,.12); color: var(--text); border: 1px solid rgba(232,163,61,.35); }
+.notice.setup span { flex: 1; min-width: 200px; }
+details summary { cursor: pointer; margin-top: 8px; }
