@@ -357,8 +357,9 @@ function pickCandidate(c) {
     lookup.fetchCover(c).then((blob) => {
       if (!draft || draft.candidate !== c) return;
       draft.coverBlob = blob;
-      draft.coverState = blob ? 'ok' : 'none';
-      if (!blob) draft.album.coverRemote = null;
+      // Discogs images can't be downloaded from a browser, but they can be shown by link.
+      if (!blob && c.source === 'discogs' && c.coverUrl) { draft.coverState = 'remote'; draft.album.coverRemote = c.coverUrl; }
+      else { draft.coverState = blob ? 'ok' : 'none'; if (!blob) draft.album.coverRemote = null; }
       if (location.hash === '#/confirm') updateConfirmCovers();
     });
   }
@@ -477,6 +478,7 @@ function updateConfirmCovers() {
   const a = draft.album;
   if (draft.coverBlob) off.innerHTML = `<img class="loaded" src="${blobUrl(draft.coverBlob)}" alt="">`;
   else if (draft.coverState === 'existing' && (a.cover || a.coverRemote)) { off.innerHTML = `<img alt="" data-ref="${esc(a.cover || '')}" data-remote="${esc(a.coverRemote || '')}">`; observeImages(off); }
+  else if (draft.coverState === 'remote') off.innerHTML = `<img class="loaded" src="${esc(a.coverRemote)}" alt="">`;
   else if (draft.coverState === 'loading') off.innerHTML = '<span class="ph small"><span class="spinner"></span> Fetching artwork…</span>';
   else off.innerHTML = '<span class="ph small">No official artwork found.<br>Take a photo of your copy and use it as the cover.</span>';
   if (!mine.querySelector('video, [data-keep]')) {
@@ -648,7 +650,7 @@ async function runBulk() {
           await lib.save({
             id: lib.uid(), artist: pick.artist, title: pick.title, format, year: pick.year, label: pick.label, catno: pick.catno,
             barcode: pick.barcode || row.code, country: pick.country, pressing: pick.formatText, condition: '', notes: '',
-            mbid: pick.mbid || null, discogsId: pick.discogsId || null, coverRemote: cover ? pick.coverUrl : null,
+            mbid: pick.mbid || null, discogsId: pick.discogsId || null, coverRemote: cover || pick.source === 'discogs' ? pick.coverUrl : null,
             cover: cover ? await lib.addImage(await scanner.resizeImage(cover, 600, 0.85)) : null, photos: [],
           });
           row.status = 'added';
