@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AART — Record Library</title>
+  <meta name="theme-color" content="#121212">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AART">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="#/"><span class="disc"></span>AART</a>
+    <nav class="nav">
+      <a href="#/" data-route="library"><span class="i">▦</span><span>Library</span></a>
+      <a href="#/add" data-route="add"><span class="i">＋</span><span>Add</span></a>
+      <a href="#/bulk" data-route="bulk"><span class="i">☰</span><span>Bulk</span></a>
+      <a href="#/settings" data-route="settings"><span class="i">⚙</span><span>Settings</span></a>
+    </nav>
+    <button id="sync" class="sync off">…</button>
+  </header>
+
+  <main id="view"></main>
+  <div id="toasts" aria-live="polite"></div>
+
+  <dialog id="camDialog">
+    <div class="cam-head"><b id="camTitle">Camera</b><button id="camClose" class="btn ghost" aria-label="Close">✕</button></div>
+    <div class="cam-frame"><video autoplay muted playsinline></video><div class="aim"></div></div>
+    <p id="camHint" class="hint"></p>
+    <div class="cam-foot">
+      <select id="camSelect" hidden aria-label="Camera"></select>
+      <button id="camShot" class="btn primary">Capture</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

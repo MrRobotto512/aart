@@ -1,0 +1,191 @@
+// Album metadata lookups: MusicBrainz (+ Cover Art Archive) first, Discogs as fallback.
+// Every lookup returns "candidates" in one shared shape.
+
+const MB = 'https://musicbrainz.org/ws/2';
+const DISCOGS = 'https://api.discogs.com';
+
+// MusicBrainz allows about one request per second.
+let mbChain = Promise.resolve();
+let mbLast = 0;
+function mbFetch(url) {
+  const run = mbChain.then(async () => {
+    const wait = Math.max(0, mbLast + 1100 - Date.now());
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    mbLast = Date.now();
+    let res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (res.status === 503) { // rate limited: wait and retry once
+      await new Promise((r) => setTimeout(r, 2500));
+      mbLast = Date.now();
+      res = await fetch(url, { headers: { Accept: 'application/json' } });
+    }
+    if (!res.ok) throw new Error(`MusicBrainz error ${res.status}`);
+    return res.json();
+  });
+  mbChain = run.catch(() => {});
+  return run;
+}
+
+export function guessFormat(text) {
+  const t = String(text || '').toLowerCase();
+  if (/vinyl|\blp\b|12"|7"|10"/.test(t)) return 'Vinyl';
+  if (/\bcd\b|compact disc|sacd|hdcd/.test(t)) return 'CD';
+  return '';
+}
+
+function mbCandidate(r) {
+  const artist = (r['artist-credit'] || []).map((c) => (c.name || c.artist?.name || '') + (c.joinphrase || '')).join('').trim();
+  const media = r.media || [];
+  const formatRaw = media.map((m) => m.format).filter(Boolean);
+  const fmtSummary = summarizeFormats(formatRaw, media.length);
+  const li = r['label-info'] || [];
+  return {
+    source: 'musicbrainz',
+    mbid: r.id,
+    releaseGroupId: r['release-group']?.id || null,
+    artist,
+    title: r.title,
+    year: (r.date || '').slice(0, 4),
+    country: r.country || '',
+    label: li.map((l) => l.label?.name).filter(Boolean)[0] || '',
+    catno: li.map((l) => l['catalog-number']).filter(Boolean)[0] || '',
+    barcode: r.barcode || '',
+    formatText: fmtSummary,
+    format: guessFormat(formatRaw.join(' ')),
+    tracks: r['track-count'] || media.reduce((n, m) => n + (m['track-count'] || 0), 0) || null,
+    note: [r.status && r.status !== 'Official' ? r.status : '', r.disambiguation].filter(Boolean).join(' · '),
+    official: r.status === 'Official' ? 1 : 0,
+    coverUrl: `https://coverartarchive.org/release/${r.id}/front-500`,
+    coverFallbackUrl: r['release-group']?.id ? `https://coverartarchive.org/release-group/${r['release-group'].id}/front-500` : null,
+    score: r.score ?? null,
+  };
+}
+
+function summarizeFormats(list, count) {
+  if (!list.length) return '';
+  const uniq = [...new Set(list)];
+  return (count > 1 ? `${count}× ` : '') + uniq.join(' + ');
+}
+
+const luceneEscape = (s) => String(s).replace(/([+\-!(){}[\]^"~*?:\\/]|&&|\|\|)/g, '\\$1');
+
+export async function mbByBarcode(code) {
+  const variants = barcodeVariants(code);
+  const query = variants.map((v) => `barcode:${v}`).join(' OR ');
+  const data = await mbFetch(`${MB}/release/?query=${encodeURIComponent(query)}&fmt=json&limit=25`);
+  // The search is fuzzy; keep only releases whose barcode really matches.
+  const wanted = new Set(variants);
+  return (data.releases || []).filter((r) => wanted.has(String(r.barcode || '').replace(/\D/g, ''))).map(mbCandidate);
+}
+
+export async function mbSearch({ artist, title, format }) {
+  const parts = [];
+  if (title) parts.push(`release:(${luceneEscape(title)})`);
+  if (artist) parts.push(`artist:(${luceneEscape(artist)})`);
+  if (format === 'Vinyl') parts.push('format:("12\\" Vinyl" OR Vinyl OR "7\\" Vinyl" OR "10\\" Vinyl")');
+  if (format === 'CD') parts.push('format:CD');
+  if (!parts.length) return [];
+  const data = await mbFetch(`${MB}/release/?query=${encodeURIComponent(parts.join(' AND '))}&fmt=json&limit=20`);
+  return (data.releases || []).map(mbCandidate);
+}
+
+function barcodeVariants(code) {
+  const d = String(code).replace(/\D/g, '');
+  const out = new Set([d]);
+  if (d.length === 12) out.add('0' + d);
+  if (d.length === 13 && d.startsWith('0')) out.add(d.slice(1));
+  return [...out];
+}
+
+// --- Discogs ---
+function discogsCandidate(r) {
+  const [artist, ...rest] = String(r.title || '').split(' - ');
+  const formats = r.format || [];
+  return {
+    source: 'discogs',
+    discogsId: r.id,
+    artist: rest.length ? artist.replace(/\s*\(\d+\)$/, '') : '',
+    title: rest.length ? rest.join(' - ') : r.title,
+    year: r.year ? String(r.year) : '',
+    country: r.country || '',
+    label: (r.label || [])[0] || '',
+    catno: r.catno && r.catno !== 'none' ? r.catno : '',
+    barcode: (r.barcode || []).find((b) => /^\d[\d\s]{7,}$/.test(b))?.replace(/\s/g, '') || '',
+    formatText: formats.join(', '),
+    format: guessFormat(formats.join(' ')),
+    tracks: null,
+    note: '',
+    official: 1,
+    coverUrl: r.cover_image && !/spacer\.gif/.test(r.cover_image) ? r.cover_image : null,
+    coverFallbackUrl: r.thumb || null,
+  };
+}
+
+async function discogsFetch(path, token) {
+  const sep = path.includes('?') ? '&' : '?';
+  const res = await fetch(`${DISCOGS}${path}${sep}token=${encodeURIComponent(token)}`);
+  if (res.status === 401) throw new Error('Discogs token was rejected — check it in Settings');
+  if (!res.ok) throw new Error(`Discogs error ${res.status}`);
+  return res.json();
+}
+
+export async function discogsByBarcode(code, token) {
+  if (!token) return [];
+  const data = await discogsFetch(`/database/search?type=release&per_page=15&barcode=${encodeURIComponent(code)}`, token);
+  return (data.results || []).map(discogsCandidate);
+}
+
+export async function discogsSearch({ artist, title, format }, token) {
+  if (!token) return [];
+  const p = new URLSearchParams({ type: 'release', per_page: '20' });
+  if (artist) p.set('artist', artist);
+  if (title) p.set('release_title', title);
+  if (format) p.set('format', format);
+  const data = await discogsFetch(`/database/search?${p}`, token);
+  return (data.results || []).map(discogsCandidate);
+}
+
+// --- combined lookups ---
+export async function byBarcode(code, { discogsToken } = {}) {
+  const errors = [];
+  let list = [];
+  try { list = await mbByBarcode(code); } catch (e) { errors.push(e.message); }
+  if (!list.length && discogsToken) {
+    try { list = await discogsByBarcode(code, discogsToken); } catch (e) { errors.push(e.message); }
+  }
+  list.forEach((c) => { if (!c.barcode) c.barcode = String(code).replace(/\D/g, ''); });
+  // Bootlegs sometimes reuse a real barcode: put the most common album, official releases first.
+  const key = (c) => `${c.artist}|${c.title}`.toLowerCase();
+  const freq = {};
+  list.forEach((c) => { freq[key(c)] = (freq[key(c)] || 0) + 1; });
+  list = list.map((c, i) => ({ c, i })).sort((a, b) =>
+    (b.c.official - a.c.official) || (freq[key(b.c)] - freq[key(a.c)]) || a.i - b.i).map((x) => x.c);
+  return { candidates: list, errors };
+}
+
+export async function search(query, { discogsToken } = {}) {
+  const errors = [];
+  let list = [];
+  try { list = await mbSearch(query); } catch (e) { errors.push(e.message); }
+  if (discogsToken) {
+    try {
+      const d = await discogsSearch(query, discogsToken);
+      list = list.concat(d.slice(0, list.length ? 8 : 20));
+    } catch (e) { errors.push(e.message); }
+  }
+  return { candidates: list, errors };
+}
+
+// Download artwork as a Blob (null if unavailable or blocked).
+export async function fetchCover(candidate) {
+  for (const url of [candidate.coverUrl, candidate.coverFallbackUrl]) {
+    if (!url) continue;
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.type.startsWith('image/')) return blob;
+      }
+    } catch { /* try next */ }
+  }
+  return null;
+}

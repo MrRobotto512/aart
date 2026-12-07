@@ -1,0 +1,797 @@
+import * as lib from './library.js';
+import * as drive from './drive.js';
+import * as settings from './settings.js';
+import * as lookup from './lookup.js';
+import * as gemini from './gemini.js';
+import * as scanner from './scanner.js';
+import { kv } from './db.js';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const view = $('#view');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const CONDITIONS = ['', 'Mint (M)', 'Near Mint (NM)', 'Very Good Plus (VG+)', 'Very Good (VG)', 'Good (G)', 'Poor (P)', 'Sealed'];
+
+// ---------- toasts ----------
+function toast(msg, kind = '') {
+  const t = document.createElement('div');
+  t.className = `toast ${kind}`;
+  t.textContent = msg;
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.classList.add('out'), 3200);
+  setTimeout(() => t.remove(), 3700);
+}
+
+// ---------- routing ----------
+let cleanup = [];
+function onLeave(fn) { cleanup.push(fn); }
+
+function route() {
+  cleanup.forEach((fn) => { try { fn(); } catch { /* ignore */ } });
+  cleanup = [];
+  const hash = location.hash.replace(/^#\/?/, '');
+  const [name, arg] = hash.split('/');
+  $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === (name || 'library')));
+  window.scrollTo(0, name ? 0 : libScroll);
+  switch (name) {
+    case 'add': return renderAdd();
+    case 'confirm': return renderConfirm();
+    case 'album': return renderDetail(arg);
+    case 'edit': return renderEdit(arg);
+    case 'bulk': return renderBulk();
+    case 'settings': return renderSettings();
+    default: return renderLibrary();
+  }
+}
+const go = (path) => { location.hash = path; };
+
+// ---------- sync pill ----------
+function renderSync(state) {
+  const el = $('#sync');
+  const map = {
+    local: ['Drive not connected', 'off'],
+    'needs-auth': ['Reconnect Drive', 'warn'],
+    syncing: ['Syncing…', 'busy'],
+    synced: ['Synced', 'ok'],
+    error: ['Sync error', 'err'],
+  };
+  const [label, cls] = map[state.status] || map.local;
+  el.textContent = label;
+  el.className = `sync ${cls}`;
+  el.title = state.statusDetail || (state.lastSync ? `Last synced ${new Date(state.lastSync).toLocaleString()}` : '');
+}
+
+async function connectDrive() {
+  try {
+    await drive.connect();
+    toast('Google Drive connected', 'ok');
+    await settings.pullShared().catch(() => {});
+    await lib.sync();
+    if (location.hash.startsWith('#/settings')) renderSettings();
+  } catch (e) {
+    toast(e.message, 'err');
+  }
+}
+
+$('#sync').addEventListener('click', () => {
+  const st = lib.getState().status;
+  if (st === 'needs-auth') connectDrive();
+  else if (st === 'local') go('/settings');
+  else if (st === 'error') { toast(lib.getState().statusDetail || 'Sync failed', 'err'); lib.sync(); }
+  else lib.sync();
+});
+
+// ---------- images ----------
+const io = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    io.unobserve(e.target);
+    loadImg(e.target);
+  }
+}, { rootMargin: '400px' });
+
+async function loadImg(img) {
+  const ref = img.dataset.ref;
+  const remote = img.dataset.remote;
+  const url = (ref && (await lib.imageUrl(ref))) || remote;
+  if (url) {
+    img.src = url;
+    img.onload = () => img.classList.add('loaded');
+    img.onerror = () => { if (remote && img.src !== remote) img.src = remote; };
+  }
+}
+
+function coverHtml(a, cls = '') {
+  const initials = esc(((a.artist || '?')[0] || '?') + ((a.title || '')[0] || ''));
+  return `<div class="cover ${cls}"><span class="ph">${initials}</span>
+    <img alt="" data-ref="${esc(a.cover || '')}" data-remote="${esc(a.coverRemote || '')}"></div>`;
+}
+
+function observeImages(root = view) { $$('img[data-ref],img[data-remote]', root).forEach((img) => io.observe(img)); }
+
+// ---------- library ----------
+const libState = { q: '', format: '', sort: 'artist' };
+let libScroll = 0;
+
+function sortKey(s) { return String(s || '').toLowerCase().replace(/^the\s+/, ''); }
+
+function filtered() {
+  const terms = libState.q.toLowerCase().split(/\s+/).filter(Boolean);
+  let list = lib.all();
+  if (libState.format) list = list.filter((a) => a.format === libState.format);
+  if (terms.length) {
+    list = list.filter((a) => {
+      const hay = [a.artist, a.title, a.label, a.catno, a.barcode, a.year, a.notes, a.pressing, a.country, a.format].join(' ').toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }
+  const by = {
+    artist: (x, y) => sortKey(x.artist).localeCompare(sortKey(y.artist)) || (x.year || '').localeCompare(y.year || '') || sortKey(x.title).localeCompare(sortKey(y.title)),
+    title: (x, y) => sortKey(x.title).localeCompare(sortKey(y.title)),
+    year: (x, y) => (y.year || '').localeCompare(x.year || ''),
+    added: (x, y) => (y.addedAt || '').localeCompare(x.addedAt || ''),
+  }[libState.sort];
+  return list.sort(by);
+}
+
+function renderLibrary() {
+  const total = lib.all().length;
+  const vinyl = lib.all().filter((a) => a.format === 'Vinyl').length;
+  const cd = lib.all().filter((a) => a.format === 'CD').length;
+  view.innerHTML = `
+    <div class="lib-controls">
+      <input id="q" type="search" placeholder="Search artist, album, label, catalog #, barcode…" value="${esc(libState.q)}" autocomplete="off">
+      <div class="row">
+        <div class="chips">
+          <button data-f="" class="${libState.format === '' ? 'on' : ''}">All <b>${total}</b></button>
+          <button data-f="Vinyl" class="${libState.format === 'Vinyl' ? 'on' : ''}">Vinyl <b>${vinyl}</b></button>
+          <button data-f="CD" class="${libState.format === 'CD' ? 'on' : ''}">CD <b>${cd}</b></button>
+        </div>
+        <select id="sort" aria-label="Sort">
+          <option value="artist">Artist</option><option value="title">Album</option>
+          <option value="year">Year (newest)</option><option value="added">Recently added</option>
+        </select>
+      </div>
+    </div>
+    <div id="grid" class="grid"></div>`;
+  $('#sort').value = libState.sort;
+  const draw = () => {
+    const list = filtered();
+    const grid = $('#grid');
+    if (!grid) return;
+    if (!lib.all().length) {
+      grid.innerHTML = `<div class="empty"><h2>Your shelf is empty</h2>
+        <p>Scan a barcode, snap a cover, or search to add your first record.</p>
+        <a class="btn primary" href="#/add">Add an album</a> <a class="btn" href="#/bulk">Bulk add barcodes</a></div>`;
+      return;
+    }
+    grid.innerHTML = list.length ? list.map((a) => `
+      <a class="card" href="#/album/${esc(a.id)}">
+        ${coverHtml(a)}
+        <div class="meta"><div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist)}</div>
+        <div class="s">${a.format ? `<span class="badge ${a.format === 'CD' ? 'cd' : 'vinyl'}">${esc(a.format)}</span>` : ''}${esc(a.year || '')}</div></div>
+      </a>`).join('') : `<p class="muted">No albums match “${esc(libState.q)}”.</p>`;
+    observeImages(grid);
+  };
+  draw();
+  let t;
+  $('#q').addEventListener('input', (e) => { libState.q = e.target.value; clearTimeout(t); t = setTimeout(draw, 80); });
+  $('#sort').addEventListener('change', (e) => { libState.sort = e.target.value; draw(); });
+  $$('.chips button').forEach((b) => b.addEventListener('click', () => {
+    libState.format = b.dataset.f;
+    $$('.chips button').forEach((x) => x.classList.toggle('on', x === b));
+    draw();
+  }));
+  if (!isTouch && !libState.q) $('#q').focus({ preventScroll: true });
+  const unsub = lib.onChange(() => { if (lib.getState().status !== 'syncing') draw(); });
+  const saveScroll = () => { libScroll = window.scrollY; };
+  window.addEventListener('scroll', saveScroll, { passive: true });
+  onLeave(() => { unsub(); window.removeEventListener('scroll', saveScroll); });
+}
+
+// ---------- add ----------
+const addState = { mode: 'barcode', barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], busy: '', photo: null, photoUrl: null, from: null };
+
+function resetAdd(mode = addState.mode) {
+  if (addState.photoUrl) URL.revokeObjectURL(addState.photoUrl);
+  Object.assign(addState, { mode, barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], busy: '', photo: null, photoUrl: null, from: null });
+}
+
+function renderAdd() {
+  const s = addState;
+  const dupes = s.barcode ? lib.findByBarcode(s.barcode) : [];
+  view.innerHTML = `
+    <h1>Add an album</h1>
+    <div class="tabs">
+      <button data-mode="barcode" class="${s.mode === 'barcode' ? 'on' : ''}">Barcode</button>
+      <button data-mode="photo" class="${s.mode === 'photo' ? 'on' : ''}">Cover photo</button>
+      <button data-mode="text" class="${s.mode === 'text' ? 'on' : ''}">Search</button>
+    </div>
+    <section class="panel">
+      ${s.mode === 'barcode' ? `
+        <form id="bcForm" class="inline">
+          <input id="bc" inputmode="numeric" autocomplete="off" placeholder="Scan or type a UPC / EAN" value="${esc(s.barcode)}">
+          <button class="btn primary">Look up</button>
+        </form>
+        <button id="camScan" class="btn wide">📷 Scan with camera</button>
+        <p class="hint">${isTouch ? 'Point your camera at the barcode on the back.' : 'Your USB/Bluetooth scanner works anywhere in the app — just scan.'}</p>` : ''}
+      ${s.mode === 'photo' ? `
+        <div class="photo-pick">
+          ${s.photoUrl ? `<img class="snap" src="${s.photoUrl}" alt="Your photo">` : ''}
+          <button id="snap" class="btn primary wide">📷 ${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
+          <label class="btn wide">Choose an existing photo<input id="pickFile" type="file" accept="image/*" hidden></label>
+          <p class="hint">Gemini reads the cover, then we look the album up.</p>
+        </div>` : ''}
+      ${s.mode === 'text' || (s.mode === 'photo' && (s.artist || s.title)) ? `
+        <form id="txtForm" class="stack">
+          <input id="artist" placeholder="Artist" value="${esc(s.artist)}" autocomplete="off">
+          <input id="title" placeholder="Album title" value="${esc(s.title)}" autocomplete="off">
+          <div class="inline">
+            <select id="fmt"><option value="">Any format</option><option ${s.format === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${s.format === 'CD' ? 'selected' : ''}>CD</option></select>
+            <button class="btn primary">Search</button>
+          </div>
+        </form>` : ''}
+    </section>
+    ${dupes.length ? `<div class="notice warn">You already have this barcode: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>`).join(', ')}. You can still add another copy.</div>` : ''}
+    ${s.busy ? `<div class="notice busy"><span class="spinner"></span>${esc(s.busy)}</div>` : ''}
+    ${s.errors.length ? `<div class="notice err">${s.errors.map(esc).join('<br>')}</div>` : ''}
+    <div id="results">${renderCandidates()}</div>`;
+
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => { resetAdd(b.dataset.mode); renderAdd(); }));
+  $('#bcForm')?.addEventListener('submit', (e) => { e.preventDefault(); lookupBarcode($('#bc').value); });
+  $('#camScan')?.addEventListener('click', async () => {
+    const code = await openCamera('scan');
+    if (code) lookupBarcode(code);
+  });
+  $('#snap')?.addEventListener('click', async () => {
+    if (isTouch) { $('#pickFile').setAttribute('capture', 'environment'); $('#pickFile').click(); $('#pickFile').removeAttribute('capture'); return; }
+    const blob = await openCamera('photo');
+    if (blob) identifyPhoto(blob);
+  });
+  $('#pickFile')?.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) identifyPhoto(f); });
+  $('#txtForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    textSearch({ artist: $('#artist').value.trim(), title: $('#title').value.trim(), format: $('#fmt').value });
+  });
+  $$('#results [data-pick]').forEach((b) => b.addEventListener('click', () => pickCandidate(s.candidates[+b.dataset.pick])));
+  $('#manual')?.addEventListener('click', () => pickCandidate(null));
+  $$('#results img[data-src]').forEach((img) => { img.src = img.dataset.src; img.onerror = () => { if (img.dataset.alt && img.src !== img.dataset.alt) img.src = img.dataset.alt; else img.remove(); }; });
+  if (s.mode === 'barcode' && !isTouch && !s.candidates) $('#bc')?.focus();
+}
+
+function renderCandidates() {
+  const s = addState;
+  if (!s.candidates) return '';
+  const head = s.candidates.length
+    ? `<h2>${s.candidates.length} match${s.candidates.length > 1 ? 'es' : ''} — pick your edition</h2>`
+    : '<h2>No matches found</h2>';
+  return `${head}<div class="cands">${s.candidates.map((c, i) => `
+    <button class="cand" data-pick="${i}">
+      <div class="thumb"><img alt="" data-src="${esc(c.coverUrl ? c.coverUrl.replace('front-500', 'front-250') : '')}" data-alt="${esc(c.coverFallbackUrl || '')}"></div>
+      <div class="info">
+        <div class="t">${esc(c.title)}</div>
+        <div class="a">${esc(c.artist)}</div>
+        <div class="d">${[c.year, c.country, c.formatText, c.label, c.catno].filter(Boolean).map(esc).join(' · ')}</div>
+        ${c.note ? `<div class="d">${esc(c.note)}</div>` : ''}
+      </div>
+      <span class="src">${c.source === 'discogs' ? 'Discogs' : 'MusicBrainz'}</span>
+    </button>`).join('')}</div>
+    <button id="manual" class="btn wide">None of these — enter details by hand</button>`;
+}
+
+async function lookupBarcode(raw) {
+  const code = String(raw || '').replace(/\D/g, '');
+  if (code.length < 8) { toast('That doesn’t look like a barcode', 'err'); return; }
+  if (location.hash !== '#/add') { resetAdd('barcode'); go('/add'); }
+  Object.assign(addState, { mode: 'barcode', barcode: code, candidates: null, errors: [], busy: `Looking up ${code}…` });
+  renderAdd();
+  const { candidates, errors } = await lookup.byBarcode(code, { discogsToken: settings.get().discogsToken });
+  if (addState.barcode !== code) return;
+  Object.assign(addState, { candidates, errors, busy: '' });
+  if (!candidates.length && !settings.get().discogsToken) addState.errors.push('Not found on MusicBrainz. Add a Discogs token in Settings to also search Discogs.');
+  // A single, unambiguous match goes straight to the confirm screen.
+  if (candidates.length === 1 && !lib.findByBarcode(code).length) return pickCandidate(candidates[0]);
+  renderAdd();
+}
+
+async function textSearch(q) {
+  if (!q.artist && !q.title) { toast('Enter an artist or album title', 'err'); return; }
+  Object.assign(addState, { ...q, candidates: null, errors: [], busy: 'Searching…' });
+  renderAdd();
+  const { candidates, errors } = await lookup.search(q, { discogsToken: settings.get().discogsToken });
+  Object.assign(addState, { candidates: rankCandidates(candidates, q), errors, busy: '' });
+  renderAdd();
+}
+
+function rankCandidates(list, q) {
+  // Prefer the requested format, then exact title matches; keep API order otherwise.
+  const t = (q.title || '').toLowerCase();
+  return list.map((c, i) => ({ c, i, s: (q.format && c.format === q.format ? 2 : 0) + (t && c.title.toLowerCase() === t ? 1 : 0) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.c);
+}
+
+async function identifyPhoto(file) {
+  const small = await scanner.resizeImage(file, 1280, 0.85);
+  if (addState.photoUrl) URL.revokeObjectURL(addState.photoUrl);
+  Object.assign(addState, { mode: 'photo', photo: small, photoUrl: URL.createObjectURL(small), candidates: null, errors: [], busy: 'Reading the cover with Gemini…' });
+  renderAdd();
+  try {
+    const st = settings.get();
+    const r = await gemini.identify(small, { apiKey: st.geminiKey, model: st.geminiModel });
+    if (r.barcode && /^\d{8,14}$/.test(r.barcode.replace(/\s/g, ''))) addState.barcode = r.barcode.replace(/\s/g, '');
+    Object.assign(addState, { artist: r.artist || '', title: r.title || '', format: r.format || '' });
+    toast(`Looks like ${r.artist} — ${r.title}${r.confidence === 'low' ? ' (not sure)' : ''}`);
+    await textSearch({ artist: addState.artist, title: addState.title, format: addState.format });
+  } catch (e) {
+    Object.assign(addState, { busy: '', errors: [e.message] });
+    renderAdd();
+  }
+}
+
+// ---------- confirm / edit ----------
+let draft = null;
+
+function pickCandidate(c) {
+  const st = settings.get();
+  const base = c || { artist: addState.artist, title: addState.title, barcode: addState.barcode, format: addState.format };
+  draft = {
+    album: {
+      id: lib.uid(),
+      artist: base.artist || '', title: base.title || '',
+      format: base.format || addState.format || st.defaultFormat,
+      year: base.year || '', label: base.label || '', catno: base.catno || '',
+      barcode: base.barcode || addState.barcode || '', country: base.country || '',
+      pressing: c?.formatText || '', condition: '', notes: '',
+      mbid: c?.mbid || null, discogsId: c?.discogsId || null,
+      coverRemote: c?.coverUrl || null, cover: null, photos: [],
+    },
+    candidate: c,
+    coverBlob: null, coverState: c?.coverUrl ? 'loading' : 'none',
+    photoBlob: addState.photo || null, // the cover photo used for recognition doubles as "your copy"
+    useMine: false,
+    isNew: true,
+    returnTo: addState.from || '/add',
+  };
+  if (c) {
+    lookup.fetchCover(c).then((blob) => {
+      if (!draft || draft.candidate !== c) return;
+      draft.coverBlob = blob;
+      draft.coverState = blob ? 'ok' : 'none';
+      if (!blob) draft.album.coverRemote = null;
+      if (location.hash === '#/confirm') updateConfirmCovers();
+    });
+  }
+  go('/confirm');
+}
+
+function renderEdit(id) {
+  const a = lib.get(id);
+  if (!a) return go('/');
+  draft = { album: { ...a, photos: [...(a.photos || [])] }, candidate: null, coverBlob: null, coverState: 'existing', photoBlob: null, useMine: false, isNew: false, returnTo: `/album/${id}` };
+  go('/confirm');
+}
+
+function renderConfirm() {
+  if (!draft) return go('/add');
+  const a = draft.album;
+  const camOk = !isTouch && settings.get().autoCamera && !draft.photoBlob;
+  view.innerHTML = `
+    <h1>${draft.isNew ? 'Confirm & save' : 'Edit album'}</h1>
+    <div class="confirm">
+      <div class="covers">
+        <figure><figcaption>Official artwork</figcaption><div id="official" class="cover big"></div></figure>
+        <figure><figcaption>Your copy</figcaption>
+          <div id="mine" class="cover big"></div>
+          <div class="cam-actions">
+            ${isTouch ? `<label class="btn">📷 Take photo<input id="mineFile" type="file" accept="image/*" capture="environment" hidden></label>`
+              : `<button id="mineCam" class="btn">${camOk ? '📷 Capture <kbd>Space</kbd>' : '📷 Use camera'}</button>
+                 <label class="btn">Upload<input id="mineFile" type="file" accept="image/*" hidden></label>`}
+            <button id="mineClear" class="btn ghost" ${draft.photoBlob ? '' : 'hidden'}>Remove</button>
+          </div>
+          <label class="check" id="useMineWrap" ${draft.photoBlob ? '' : 'hidden'}><input type="checkbox" id="useMine" ${draft.useMine ? 'checked' : ''}> Use my photo as the cover</label>
+        </figure>
+      </div>
+      <form id="albumForm" class="fields">
+        <label>Artist<input name="artist" required value="${esc(a.artist)}"></label>
+        <label>Album<input name="title" required value="${esc(a.title)}"></label>
+        <div class="seg" role="radiogroup" aria-label="Format">
+          ${['Vinyl', 'CD'].map((f) => `<label><input type="radio" name="format" value="${f}" ${a.format === f ? 'checked' : ''}><span>${f}</span></label>`).join('')}
+        </div>
+        <div class="two">
+          <label>Year<input name="year" inputmode="numeric" value="${esc(a.year)}"></label>
+          <label>Country<input name="country" value="${esc(a.country)}"></label>
+        </div>
+        <div class="two">
+          <label>Label<input name="label" value="${esc(a.label)}"></label>
+          <label>Catalog #<input name="catno" value="${esc(a.catno)}"></label>
+        </div>
+        <div class="two">
+          <label>Barcode<input name="barcode" inputmode="numeric" value="${esc(a.barcode)}"></label>
+          <label>Condition<select name="condition">${CONDITIONS.map((c) => `<option value="${esc(c)}" ${a.condition === c ? 'selected' : ''}>${c || '—'}</option>`).join('')}</select></label>
+        </div>
+        <label>Pressing / edition<input name="pressing" placeholder='e.g. 2×12" 180g reissue, coloured vinyl' value="${esc(a.pressing)}"></label>
+        <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
+        <div class="actions">
+          <button type="button" id="cancel" class="btn ghost">Cancel</button>
+          <button class="btn primary" id="saveBtn">Save <kbd>${navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}↵</kbd></button>
+        </div>
+      </form>
+    </div>`;
+
+  updateConfirmCovers();
+  const form = $('#albumForm');
+  form.addEventListener('submit', (e) => { e.preventDefault(); saveDraft(); });
+  $('#cancel').addEventListener('click', () => { const r = draft.returnTo; draft = null; go(r); });
+  const setPhoto = (blob) => {
+    draft.photoBlob = blob;
+    $('#mineClear').hidden = !blob;
+    $('#useMineWrap').hidden = !blob;
+    if (blob && draft.coverState === 'none') { draft.useMine = true; $('#useMine').checked = true; }
+    stopInline?.();
+    stopInline = null;
+    $('#mine').innerHTML = '';
+    if ($('#mineCam')) $('#mineCam').textContent = blob ? '📷 Retake' : '📷 Use camera';
+    updateConfirmCovers();
+  };
+  $('#mineFile').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) setPhoto(await scanner.resizeImage(f, 1600, 0.85)); });
+  $('#mineClear').addEventListener('click', () => { setPhoto(null); draft.useMine = false; });
+  $('#useMine').addEventListener('change', (e) => { draft.useMine = e.target.checked; });
+
+  // Desktop: live camera preview in the "Your copy" box. Space captures.
+  let stopInline = null;
+  const startInline = async () => {
+    const box = $('#mine');
+    box.innerHTML = '<video autoplay muted playsinline></video>';
+    try {
+      stopInline = await scanner.startCamera($('video', box), { deviceId: settings.get().cameraId, highRes: true });
+      $('#mineCam').innerHTML = '📷 Capture <kbd>Space</kbd>';
+    } catch (e) {
+      const msg = e.name === 'NotFoundError' ? 'No camera found. Use Upload instead.'
+        : e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in your browser, or use Upload.' : e.message;
+      box.innerHTML = `<span class="ph small" data-keep>${esc(msg)}</span>`;
+    }
+  };
+  $('#mineCam')?.addEventListener('click', async () => {
+    const video = $('#mine video');
+    if (video && stopInline) setPhoto(await scanner.resizeImage(await scanner.captureFrame(video), 1600, 0.85));
+    else startInline();
+  });
+  if (camOk) startInline();
+  const keys = (e) => {
+    const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveDraft(); }
+    else if (e.key === ' ' && !inField && stopInline) { e.preventDefault(); $('#mineCam').click(); }
+  };
+  window.addEventListener('keydown', keys);
+  onLeave(() => { stopInline?.(); window.removeEventListener('keydown', keys); });
+}
+
+const draftUrls = [];
+function blobUrl(b) { const u = URL.createObjectURL(b); draftUrls.push(u); return u; }
+
+function updateConfirmCovers() {
+  const off = $('#official');
+  const mine = $('#mine');
+  if (!off || !draft) return;
+  const a = draft.album;
+  if (draft.coverBlob) off.innerHTML = `<img class="loaded" src="${blobUrl(draft.coverBlob)}" alt="">`;
+  else if (draft.coverState === 'existing' && (a.cover || a.coverRemote)) { off.innerHTML = `<img alt="" data-ref="${esc(a.cover || '')}" data-remote="${esc(a.coverRemote || '')}">`; observeImages(off); }
+  else if (draft.coverState === 'loading') off.innerHTML = '<span class="ph small"><span class="spinner"></span> Fetching artwork…</span>';
+  else off.innerHTML = '<span class="ph small">No official artwork found.<br>Take a photo of your copy and use it as the cover.</span>';
+  if (!mine.querySelector('video, [data-keep]')) {
+    if (draft.photoBlob) mine.innerHTML = `<img class="loaded" src="${blobUrl(draft.photoBlob)}" alt="">`;
+    else if (!draft.isNew && a.photos?.[0]) { mine.innerHTML = `<img alt="" data-ref="${esc(a.photos[0])}">`; observeImages(mine); }
+    else mine.innerHTML = '<span class="ph small">No photo yet</span>';
+  }
+}
+
+async function saveDraft() {
+  const form = $('#albumForm');
+  if (!form.reportValidity()) return;
+  const fd = new FormData(form);
+  const a = { ...draft.album };
+  for (const k of ['artist', 'title', 'format', 'year', 'country', 'label', 'catno', 'barcode', 'condition', 'pressing', 'notes']) a[k] = String(fd.get(k) ?? '').trim();
+  $('#saveBtn').disabled = true;
+  try {
+    if (draft.useMine && draft.photoBlob) a.cover = await lib.addImage(await scanner.resizeImage(draft.photoBlob, 600, 0.85));
+    else if (draft.coverBlob) a.cover = await lib.addImage(await scanner.resizeImage(draft.coverBlob, 600, 0.85));
+    if (draft.photoBlob) a.photos = [...(a.photos || []), await lib.addImage(draft.photoBlob)];
+    await lib.save(a);
+    toast(`Saved ${a.artist} — ${a.title}`, 'ok');
+    const r = draft.returnTo;
+    if (draft.isNew && r === '/add') resetAdd(addState.mode);
+    if (r === '/bulk') bulkResolved(a.barcode);
+    draft = null;
+    draftUrls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+    go(r);
+  } catch (e) {
+    toast(e.message, 'err');
+    $('#saveBtn').disabled = false;
+  }
+}
+
+// ---------- detail ----------
+function renderDetail(id) {
+  const a = lib.get(id);
+  if (!a) { view.innerHTML = '<p class="muted">Album not found.</p><a class="btn" href="#/">Back</a>'; return; }
+  const rows = [['Format', a.format], ['Year', a.year], ['Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
+    ['Pressing', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
+  view.innerHTML = `
+    <a class="back" href="#/">← Library</a>
+    <div class="detail">
+      ${coverHtml(a, 'big')}
+      <div>
+        <h1>${esc(a.title)}</h1>
+        <h2 class="artist">${esc(a.artist)}</h2>
+        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+        ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}
+        <div class="links">
+          ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz ↗</a>` : ''}
+          ${a.discogsId ? `<a target="_blank" rel="noopener" href="https://www.discogs.com/release/${esc(a.discogsId)}">Discogs ↗</a>` : ''}
+        </div>
+        <div class="actions">
+          <a class="btn" href="#/edit/${esc(a.id)}">Edit</a>
+          <button id="del" class="btn danger">Delete</button>
+        </div>
+      </div>
+    </div>
+    ${a.photos?.length ? `<h2>Your copy</h2><div class="photos">${a.photos.map((p) => `<img alt="" data-ref="${esc(p)}">`).join('')}</div>` : ''}`;
+  observeImages();
+  $('#del').addEventListener('click', async () => {
+    if (!confirm(`Delete “${a.title}” from your library? Its images go to the Google Drive trash.`)) return;
+    await lib.remove(a.id);
+    toast('Deleted');
+    go('/');
+  });
+}
+
+// ---------- bulk ----------
+// rows: { code, status: queued|working|added|review|missing|owned|error, note, candidates }
+let bulk = { rows: [], running: false, format: '' };
+
+async function saveBulk() { await kv.set('bulk', { rows: bulk.rows.map(({ candidates, ...r }) => r), format: bulk.format }); }
+
+function addBulkCodes(text) {
+  const have = new Set(bulk.rows.map((r) => r.code));
+  const codes = (text.match(/\d[\d -]{6,}\d/g) || []).map((c) => c.replace(/\D/g, '')).filter((c) => c.length >= 8 && c.length <= 14);
+  let n = 0;
+  for (const code of codes) {
+    if (have.has(code)) continue;
+    have.add(code);
+    bulk.rows.push({ code, status: 'queued', note: '' });
+    n++;
+  }
+  saveBulk();
+  return n;
+}
+
+function bulkResolved(code) {
+  const row = bulk.rows.find((r) => lib.normBarcode(r.code) === lib.normBarcode(code));
+  if (row) { row.status = 'added'; row.note = 'Added after review'; saveBulk(); }
+}
+
+function renderBulk() {
+  const counts = bulk.rows.reduce((m, r) => (m[r.status] = (m[r.status] || 0) + 1, m), {});
+  const labels = { queued: 'Waiting', working: 'Looking up…', added: 'Added', review: 'Needs review', missing: 'Not found', owned: 'Already owned', error: 'Error' };
+  view.innerHTML = `
+    <h1>Bulk add by barcode</h1>
+    <section class="panel">
+      <p class="hint">Scan barcodes one after another (each scan joins the list), or paste a batch from your scanner’s inventory mode. Clear single matches are added automatically; anything unclear waits for you below.</p>
+      <textarea id="codes" rows="4" placeholder="Paste barcodes here, one per line"></textarea>
+      <div class="inline">
+        <button id="addCodes" class="btn">Add to list</button>
+        <label class="muted">If format is unknown:
+          <select id="bfmt"><option value="">Ask me</option><option ${bulk.format === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${bulk.format === 'CD' ? 'selected' : ''}>CD</option></select></label>
+        <button id="run" class="btn primary" ${bulk.running ? 'disabled' : ''}>${bulk.running ? 'Running…' : 'Start lookups'}</button>
+        <button id="clearDone" class="btn ghost">Clear finished</button>
+      </div>
+      <p class="muted small">${bulk.rows.length} barcodes · ${Object.entries(counts).map(([k, v]) => `${labels[k]} ${v}`).join(' · ')}${bulk.running ? ' · about 1–2 seconds each' : ''}</p>
+    </section>
+    <table class="bulk">
+      ${bulk.rows.map((r, i) => `<tr class="st-${r.status}">
+        <td class="mono">${esc(r.code)}</td>
+        <td><span class="pill">${labels[r.status]}</span></td>
+        <td>${esc(r.note || '')}</td>
+        <td>${['review', 'missing', 'error'].includes(r.status) ? `<button class="btn small" data-fix="${i}">${r.status === 'review' ? 'Choose' : 'Fix'}</button>` : ''}
+            <button class="btn small ghost" data-rm="${i}" title="Remove">✕</button></td></tr>`).join('')}
+    </table>`;
+  $('#addCodes').addEventListener('click', () => {
+    const n = addBulkCodes($('#codes').value);
+    toast(`${n} barcode${n === 1 ? '' : 's'} added to the list`);
+    renderBulk();
+  });
+  $('#bfmt').addEventListener('change', (e) => { bulk.format = e.target.value; saveBulk(); });
+  $('#run').addEventListener('click', runBulk);
+  $('#clearDone').addEventListener('click', () => { bulk.rows = bulk.rows.filter((r) => !['added', 'owned'].includes(r.status)); saveBulk(); renderBulk(); });
+  $$('[data-rm]').forEach((b) => b.addEventListener('click', () => { bulk.rows.splice(+b.dataset.rm, 1); saveBulk(); renderBulk(); }));
+  $$('[data-fix]').forEach((b) => b.addEventListener('click', async () => {
+    const row = bulk.rows[+b.dataset.fix];
+    resetAdd('barcode');
+    addState.from = '/bulk';
+    go('/add');
+    await new Promise((r) => setTimeout(r, 0));
+    Object.assign(addState, { barcode: row.code, candidates: row.candidates || null, busy: row.candidates ? '' : `Looking up ${row.code}…` });
+    renderAdd();
+    if (!row.candidates) {
+      const { candidates, errors } = await lookup.byBarcode(row.code, { discogsToken: settings.get().discogsToken });
+      Object.assign(addState, { candidates, errors, busy: '' });
+      if (!candidates.length) { addState.mode = 'text'; }
+      renderAdd();
+    }
+  }));
+}
+
+async function runBulk() {
+  if (bulk.running) return;
+  bulk.running = true;
+  if (location.hash === '#/bulk') renderBulk();
+  const token = settings.get().discogsToken;
+  try {
+    for (const row of bulk.rows) {
+      if (row.status !== 'queued') continue;
+      if (lib.findByBarcode(row.code).length) { row.status = 'owned'; row.note = lib.findByBarcode(row.code).map((a) => `${a.artist} — ${a.title}`).join(', '); continue; }
+      row.status = 'working';
+      if (location.hash === '#/bulk') renderBulk();
+      try {
+        const { candidates, errors } = await lookup.byBarcode(row.code, { discogsToken: token });
+        row.candidates = candidates;
+        const keyOf = (c) => `${c.artist}|${c.title}`.toLowerCase();
+        const distinct = new Set(candidates.map(keyOf));
+        const pick = candidates[0];
+        const format = pick?.format || bulk.format;
+        // Clear winner: one album, or the top (official) album is at least 3/4 of the matches.
+        const share = pick ? candidates.filter((c) => keyOf(c) === keyOf(pick)).length / candidates.length : 0;
+        if (!candidates.length) { row.status = errors.length ? 'error' : 'missing'; row.note = errors.join('; ') || 'No match on MusicBrainz' + (token ? ' or Discogs' : ''); }
+        else if ((distinct.size === 1 || (pick.official && share >= 0.75)) && format) {
+          const cover = await lookup.fetchCover(pick);
+          await lib.save({
+            id: lib.uid(), artist: pick.artist, title: pick.title, format, year: pick.year, label: pick.label, catno: pick.catno,
+            barcode: pick.barcode || row.code, country: pick.country, pressing: pick.formatText, condition: '', notes: '',
+            mbid: pick.mbid || null, discogsId: pick.discogsId || null, coverRemote: cover ? pick.coverUrl : null,
+            cover: cover ? await lib.addImage(await scanner.resizeImage(cover, 600, 0.85)) : null, photos: [],
+          });
+          row.status = 'added';
+          row.note = `${pick.artist} — ${pick.title}${candidates.length > 1 ? ` (${candidates.length} pressings; picked ${pick.country || 'first'} ${pick.year || ''})` : ''}`;
+        } else {
+          row.status = 'review';
+          row.note = distinct.size > 1 ? `${distinct.size} different albums share this barcode` : `${pick.artist} — ${pick.title}: format unknown`;
+        }
+      } catch (e) { row.status = 'error'; row.note = e.message; }
+      await saveBulk();
+      if (location.hash === '#/bulk') renderBulk();
+    }
+  } finally {
+    bulk.running = false;
+    await saveBulk();
+    if (location.hash === '#/bulk') renderBulk();
+  }
+}
+
+// ---------- settings ----------
+async function renderSettings() {
+  const st = settings.get();
+  const connected = drive.isConnected();
+  const cams = await scanner.listCameras().catch(() => []);
+  const state = lib.getState();
+  view.innerHTML = `
+    <h1>Settings</h1>
+    <section class="panel">
+      <h2>Google Drive</h2>
+      <p class="muted">${connected ? `Connected. Your library lives in the <b>AART</b> folder in My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — albums are only saved on this device until you connect.'}</p>
+      <label>Google OAuth Client ID<input id="clientId" value="${esc(st.clientId)}" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off"></label>
+      <div class="inline">
+        ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Lookups</h2>
+      <label>Gemini API key <span class="muted small">(cover recognition)</span><input id="gk" type="password" value="${esc(st.geminiKey)}" autocomplete="off"></label>
+      <label>Gemini model<input id="gm" value="${esc(st.geminiModel)}" autocomplete="off"></label>
+      <label>Discogs personal token <span class="muted small">(fallback when MusicBrainz has no match)</span><input id="dt" type="password" value="${esc(st.discogsToken)}" autocomplete="off"></label>
+      <p class="muted small">Keys are saved on this device and in AART/settings.json in your Drive, so your other devices get them after you sign in.</p>
+    </section>
+    <section class="panel">
+      <h2>This device</h2>
+      <label>Camera<select id="cam"><option value="">Default${isTouch ? ' (back camera)' : ''}</option>
+        ${cams.map((c, i) => `<option value="${esc(c.deviceId)}" ${c.deviceId === st.cameraId ? 'selected' : ''}>${esc(c.label || `Camera ${i + 1}`)}</option>`).join('')}</select></label>
+      ${cams.length && !cams[0].label ? '<p class="muted small">Camera names appear after you allow camera access once.</p>' : ''}
+      <label class="check"><input type="checkbox" id="auto" ${st.autoCamera ? 'checked' : ''}> Start the camera automatically on the confirm screen (computer only)</label>
+      <label>Default format<select id="df"><option ${st.defaultFormat === 'Vinyl' ? 'selected' : ''}>Vinyl</option><option ${st.defaultFormat === 'CD' ? 'selected' : ''}>CD</option></select></label>
+    </section>
+    <section class="panel">
+      <h2>Backup</h2>
+      <p class="muted">${lib.all().length} albums.</p>
+      <button id="exp" class="btn">Download library.json</button>
+    </section>`;
+  const saveField = (id, key) => $(id).addEventListener('change', (e) => settings.set({ [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value.trim() }));
+  saveField('#gk', 'geminiKey'); saveField('#gm', 'geminiModel'); saveField('#dt', 'discogsToken');
+  saveField('#cam', 'cameraId'); saveField('#auto', 'autoCamera'); saveField('#df', 'defaultFormat');
+  $('#clientId').addEventListener('change', async (e) => {
+    settings.set({ clientId: e.target.value.trim() });
+    await drive.prepare(settings.get().clientId).catch((err) => toast(err.message, 'err'));
+  });
+  $('#conn')?.addEventListener('click', connectDrive);
+  $('#syncNow')?.addEventListener('click', () => lib.sync());
+  $('#disc')?.addEventListener('click', () => { drive.disconnect(); lib.sync(); renderSettings(); });
+  $('#exp').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lib.exportJson()], { type: 'application/json' }));
+    a.download = `aart-library-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  });
+}
+
+// ---------- camera dialog ----------
+function openCamera(mode) {
+  const dlg = $('#camDialog');
+  const video = $('video', dlg);
+  const sel = $('#camSelect');
+  const shot = $('#camShot');
+  $('#camTitle').textContent = mode === 'scan' ? 'Scan a barcode' : 'Photograph the cover';
+  $('#camHint').textContent = mode === 'scan' ? 'Hold the barcode steady inside the frame.' : 'Fill the frame with the cover, avoid glare.';
+  shot.hidden = mode === 'scan';
+  dlg.classList.toggle('scan', mode === 'scan');
+  return new Promise((resolve) => {
+    let stop = null; let stopScan = null; let done = false;
+    const finish = (val) => {
+      if (done) return; done = true;
+      stopScan?.(); stop?.();
+      dlg.close();
+      shot.onclick = sel.onchange = dlg.onclose = null;
+      resolve(val);
+    };
+    const start = async () => {
+      stopScan?.(); stop?.();
+      try {
+        stop = await scanner.startCamera(video, { deviceId: sel.value || settings.get().cameraId, highRes: mode !== 'scan' });
+        if (mode === 'scan') stopScan = scanner.scanVideo(video, (code) => { navigator.vibrate?.(60); finish(code); });
+        const cams = await scanner.listCameras();
+        if (cams.length > 1 && sel.options.length !== cams.length) {
+          sel.innerHTML = cams.map((c, i) => `<option value="${esc(c.deviceId)}">${esc(c.label || `Camera ${i + 1}`)}</option>`).join('');
+          const cur = stop && video.srcObject?.getVideoTracks()[0]?.getSettings().deviceId;
+          if (cur) sel.value = cur;
+        }
+        sel.hidden = cams.length < 2;
+      } catch (e) {
+        toast(e.name === 'NotAllowedError' ? 'Camera access was blocked — allow it in your browser settings' : e.message, 'err');
+        finish(null);
+      }
+    };
+    sel.onchange = () => { settings.set({ cameraId: sel.value }, { share: false }); start(); };
+    shot.onclick = async () => finish(await scanner.captureFrame(video));
+    dlg.onclose = () => finish(null);
+    dlg.showModal();
+    start();
+  });
+}
+$('#camClose').addEventListener('click', () => $('#camDialog').close());
+
+// ---------- boot ----------
+async function boot() {
+  await lib.load();
+  const saved = await kv.get('bulk');
+  if (saved) bulk = { ...bulk, ...saved, rows: saved.rows.map((r) => (r.status === 'working' ? { ...r, status: 'queued' } : r)) };
+  lib.onChange(renderSync);
+  renderSync(lib.getState());
+  window.addEventListener('hashchange', route);
+  route();
+
+  // Hardware scanner: scans go to the bulk list on the bulk page, otherwise straight to lookup.
+  scanner.listenForScanner((code) => {
+    if (location.hash === '#/bulk') { const n = addBulkCodes(code); toast(n ? `Queued ${code}` : `${code} is already in the list`); renderBulk(); }
+    else if (location.hash === '#/confirm') toast('Save or cancel this album before scanning the next one');
+    else lookupBarcode(code);
+  });
+
+  const clientId = settings.get().clientId;
+  if (clientId) await drive.prepare(clientId).catch((e) => console.warn(e));
+  if (drive.isConnected()) { settings.pullShared().catch(() => {}); lib.sync(); }
+  else lib.sync(); // sets the right status
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && drive.isConnected()) { settings.pullShared().catch(() => {}); lib.sync(); } });
+  window.addEventListener('online', () => lib.sync());
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+boot();
