@@ -2,7 +2,7 @@
 // API calls (Drive, MusicBrainz, Discogs, Gemini) are never cached here.
 const CACHE = 'aart-__VERSION__';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/db.js', 'js/drive.js', 'js/library.js',
-  'js/lookup.js', 'js/gemini.js', 'js/scanner.js', 'js/flow3d.js', 'js/icons.js', 'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2', 'js/settings.js', 'js/config.js', 'js/version.js', 'manifest.webmanifest', 'icons/icon.svg'];
+  'js/lookup.js', 'js/gemini.js', 'js/scanner.js', 'js/flow3d.js', 'js/icons.js', 'js/stats.js', 'js/share.js', 'fonts/archivo-latin.woff2', 'fonts/archivo-latin-ext.woff2', 'js/settings.js', 'js/config.js', 'js/version.js', 'manifest.webmanifest', 'icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

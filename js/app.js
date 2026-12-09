@@ -6,6 +6,7 @@ import * as gemini from './gemini.js';
 import * as scanner from './scanner.js';
 import * as flow3d from './flow3d.js';
 import { icon } from './icons.js';
+import { renderStats, money, lentFor } from './stats.js';
 import { kv } from './db.js';
 import { VERSION } from './version.js';
 
@@ -30,13 +31,16 @@ const locDatalist = () => `<datalist id="locList">${locations().map((l) => `<opt
 const CONDITIONS = ['', 'Mint (M)', 'Near Mint (NM)', 'Very Good Plus (VG+)', 'Very Good (VG)', 'Good (G)', 'Poor (P)', 'Sealed'];
 
 // ---------- toasts ----------
-function toast(msg, kind = '') {
+function toast(msg, kind = '', action = null) {
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
-  t.innerHTML = `${kind === 'err' ? icon('alert') : kind === 'ok' ? icon('check') : ''}<span>${esc(msg)}</span>`;
+  t.innerHTML = `${kind === 'err' ? icon('alert') : kind === 'ok' ? icon('check') : ''}<span>${esc(msg)}</span>`
+    + (action ? `<button class="btn small">${action.icon ? icon(action.icon) : ''}${esc(action.label)}</button>` : '');
+  if (action) $('button', t).addEventListener('click', () => { action.run(); t.remove(); });
   $('#toasts').appendChild(t);
-  setTimeout(() => t.classList.add('out'), 3200);
-  setTimeout(() => t.remove(), 3700);
+  const life = action ? 7000 : 3200;
+  setTimeout(() => t.classList.add('out'), life);
+  setTimeout(() => t.remove(), life + 500);
 }
 
 // ---------- routing ----------
@@ -57,6 +61,7 @@ function route() {
     case 'edit': return renderEdit(arg);
     case 'bulk': return renderBulk();
     case 'settings': return renderSettings();
+    case 'stats': return renderStats(view, { badge, toast, onLeave, filterLibrary });
     default: return renderLibrary();
   }
 }
@@ -133,7 +138,8 @@ function coverHtml(a, cls = '') {
 function observeImages(root = view) { $$('img[data-ref],img[data-remote]', root).forEach((img) => io.observe(img)); }
 
 // ---------- library ----------
-const libState = { q: '', format: '', loc: '', sort: 'artist', view: localStorage.getItem('aart.view') || 'grid' };
+const libState = { q: '', format: '', loc: '', flag: '', sort: 'artist', view: localStorage.getItem('aart.view') || 'grid' };
+function filterLibrary(f) { Object.assign(libState, { q: '', format: '', loc: '', flag: '' }, f); go('/'); }
 let libScroll = 0;
 
 function sortKey(s) { return String(s || '').toLowerCase().replace(/^the\s+/, ''); }
@@ -142,11 +148,13 @@ function filtered() {
   const terms = libState.q.toLowerCase().split(/\s+/).filter(Boolean);
   let list = lib.all();
   if (libState.format) list = list.filter((a) => a.format === libState.format);
+  if (libState.flag === 'fav') list = list.filter((a) => a.fav);
+  if (libState.flag === 'loan') list = list.filter((a) => a.loan);
   if (libState.loc === NO_LOC) list = list.filter((a) => !(a.location || '').trim());
   else if (libState.loc) list = list.filter((a) => (a.location || '').trim() === libState.loc);
   if (terms.length) {
     list = list.filter((a) => {
-      const hay = [a.artist, a.title, a.label, a.catno, a.barcode, a.year, a.notes, a.pressing, a.country, a.format, a.location].join(' ').toLowerCase();
+      const hay = [a.artist, a.title, a.label, a.catno, a.barcode, a.year, a.notes, a.pressing, a.country, a.format, a.location, a.loan?.to].join(' ').toLowerCase();
       return terms.every((t) => hay.includes(t));
     });
   }
@@ -155,6 +163,8 @@ function filtered() {
     title: (x, y) => sortKey(x.title).localeCompare(sortKey(y.title)),
     year: (x, y) => (y.year || '').localeCompare(x.year || ''),
     added: (x, y) => (y.addedAt || '').localeCompare(x.addedAt || ''),
+    rating: (x, y) => (y.rating || 0) - (x.rating || 0) || (y.fav ? 1 : 0) - (x.fav ? 1 : 0) || sortKey(x.artist).localeCompare(sortKey(y.artist)),
+    value: (x, y) => (y.value?.amount || 0) - (x.value?.amount || 0) || sortKey(x.artist).localeCompare(sortKey(y.artist)),
     location: (x, y) => (x.location ? 0 : 1) - (y.location ? 0 : 1)
       || (x.location || '').localeCompare(y.location || '', undefined, { numeric: true })
       || sortKey(x.artist).localeCompare(sortKey(y.artist)) || sortKey(x.title).localeCompare(sortKey(y.title)),
@@ -167,8 +177,13 @@ function renderLibrary() {
     const all = lib.all();
     const counts = Object.fromEntries(FORMATS.map((f) => [f, all.filter((a) => a.format === f).length]));
     const shown = FORMATS.filter((f) => counts[f] || libState.format === f);
+    const favs = all.filter((a) => a.fav).length;
+    const lent = all.filter((a) => a.loan).length;
+    const flag = (key, n, ic, label) => (n || libState.flag === key
+      ? `<button data-flag="${key}" class="flag ${libState.flag === key ? 'on' : ''}" aria-pressed="${libState.flag === key}">${icon(ic)}${label} <b>${n}</b></button>` : '');
     return `<button data-f="" class="${libState.format === '' ? 'on' : ''}">All <b>${all.length}</b></button>
-        ${shown.map((f) => `<button data-f="${f}" class="${libState.format === f ? 'on' : ''}">${f} <b>${counts[f]}</b></button>`).join('')}`;
+        ${shown.map((f) => `<button data-f="${f}" class="${libState.format === f ? 'on' : ''}">${f} <b>${counts[f]}</b></button>`).join('')}
+        ${favs || lent || libState.flag ? '<span class="chip-gap" aria-hidden="true"></span>' : ''}${flag('fav', favs, 'heart', 'Favourites')}${flag('loan', lent, 'lend', 'Lent out')}`;
   };
   const missing = missingKeys();
   const nudge = missing.length && !localStorage.getItem('aart.keysNudgeDismissed');
@@ -186,6 +201,7 @@ function renderLibrary() {
         <select id="sort" aria-label="Sort">
           <option value="artist">Artist / director</option><option value="title">Title</option>
           <option value="year">Year (newest)</option><option value="added">Recently added</option><option value="location">Location</option>
+          <option value="rating">Top rated</option><option value="value">Most valuable</option>
         </select>
         <select id="loc" aria-label="Location" hidden></select>
       </div>
@@ -207,7 +223,11 @@ function renderLibrary() {
     const box = $('.chips');
     if (!box) return;
     box.innerHTML = chipsHtml();
-    $$('button', box).forEach((b) => b.addEventListener('click', () => { libState.format = b.dataset.f; drawChips(); draw(); }));
+    $$('button', box).forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.flag) libState.flag = libState.flag === b.dataset.flag ? '' : b.dataset.flag;
+      else libState.format = b.dataset.f;
+      drawChips(); draw();
+    }));
   };
   const draw = () => {
     const list = filtered();
@@ -224,8 +244,8 @@ function renderLibrary() {
       <a class="card" href="#/album/${esc(a.id)}">
         ${coverHtml(a)}
         <div class="meta"><div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist)}</div>
-        <div class="s">${badge(a.format)}${esc(a.year || '')}</div>
-        ${a.location && !libState.loc ? `<div class="l">${icon('pin')}${esc(a.location)}</div>` : ''}</div>
+        <div class="s">${badge(a.format)}${esc(a.year || '')}${a.rating ? `<span class="mini-stars" aria-label="${a.rating} stars">${icon('star')}${a.rating}</span>` : ''}${a.fav ? `<span class="mini-fav" aria-label="Favourite">${icon('heart')}</span>` : ''}</div>
+        ${a.loan ? `<div class="l loan">${icon('lend')}Lent to ${esc(a.loan.to)}</div>` : a.location && !libState.loc ? `<div class="l">${icon('pin')}${esc(a.location)}</div>` : ''}</div>
       </a>`).join('') : `<p class="muted">Nothing matches${libState.q ? ` “${esc(libState.q)}”` : ' these filters'}.</p>`;
     observeImages(grid);
   };
@@ -598,11 +618,56 @@ async function saveDraft() {
 }
 
 // ---------- detail ----------
+const borrowers = () => [...new Set(lib.getState().albums.map((a) => a.loan?.to || a.lastBorrower).filter(Boolean))].sort();
+
+function factsHtml(a) {
+  const video = isVideo(a.format);
+  const rows = [['Format', a.format], ['Year', a.year], [video ? 'Running time' : 'Length', a.runtime && `${a.runtime} min`],
+    [video ? 'Studio' : 'Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
+    ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Location', a.location], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
+  return rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Location' ? `<a href="#/" data-loc="${esc(v)}">${icon('pin')}${esc(v)}</a>` : esc(v)}</dd>`).join('');
+}
+
+function tracksHtml(a, busy) {
+  if (a.tracks?.length) {
+    let side = null;
+    return `<h2>${icon('list')} Tracklist${a.runtime ? ` <span class="muted small">· ${a.runtime} min</span>` : ''}</h2><ol class="tracks">${a.tracks.map((t) => {
+      const head = t.side && t.side !== side ? `<li class="side">${esc(t.side)}</li>` : '';
+      side = t.side;
+      return `${head}<li><span class="tn">${esc(t.n)}</span><span class="tt">${esc(t.title)}</span><span class="tl">${esc(t.len)}</span></li>`;
+    }).join('')}</ol>`;
+  }
+  if (busy) return `<p class="muted small"><span class="spinner"></span> Looking up ${isVideo(a.format) ? 'the running time' : 'the tracklist'}…</p>`;
+  if (!a.detailsAt || isVideo(a.format)) return '';
+  return `<p class="muted small">No tracklist found. <button class="linkish" id="retryTracks">Try again</button></p>`;
+}
+
+// Tracklists (music) and running times (films), fetched once and kept with the item.
+async function fetchDetails(a) {
+  let r = null;
+  try {
+    if (isVideo(a.format)) {
+      let wt = a.wikiTitle;
+      if (!wt && a.title) {
+        const want = a.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+        wt = (await lookup.filmSearch({ title: a.title, artist: a.artist, format: a.format })).find((c) => c.title.toLowerCase().replace(/[^a-z0-9]/g, '') === want)?.wikiTitle;
+      }
+      if (wt) r = await lookup.filmRuntime(wt);
+    } else if (a.mbid) r = await lookup.mbTracks(a.mbid);
+    else if (a.discogsId && settings.get().discogsToken) r = await lookup.discogsTracks(a.discogsId, settings.get().discogsToken).catch(() => null);
+    if (!r?.tracks?.length && !isVideo(a.format) && !a.mbid && a.artist && a.title) {
+      const c = (await lookup.mbSearch({ artist: a.artist, title: a.title, format: a.format })).find((x) => x.mbid);
+      if (c) r = await lookup.mbTracks(c.mbid);
+    }
+  } catch (e) { console.warn(e); if (!navigator.onLine) return null; }
+  const cur = lib.get(a.id);
+  if (!cur) return null;
+  return lib.save({ ...cur, tracks: r?.tracks?.length ? r.tracks : (cur.tracks || null), runtime: r?.runtime || cur.runtime || null, detailsAt: new Date().toISOString() });
+}
+
 function renderDetail(id) {
   const a = lib.get(id);
   if (!a) { view.innerHTML = '<p class="muted">Not found.</p><a class="btn" href="#/">Back</a>'; return; }
-  const rows = [['Format', a.format], ['Year', a.year], [isVideo(a.format) ? 'Studio' : 'Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
-    ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Location', a.location], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
   view.innerHTML = `
     <a class="back" href="#/">${icon('back')}Library</a>
     <div class="detail">
@@ -610,7 +675,13 @@ function renderDetail(id) {
       <div>
         <h1>${esc(a.title)}</h1>
         <h2 class="artist">${a.artist && isVideo(a.format) ? '<span class="muted small">Directed by</span> ' : ''}${esc(a.artist)}</h2>
-        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Location' ? `<a href="#/" data-loc="${esc(v)}">${icon('pin')}${esc(v)}</a>` : esc(v)}</dd>`).join('')}</dl>
+        <div class="rate-row">
+          <div class="stars" role="group" aria-label="Your rating"></div>
+          <button id="fav" class="fav-btn" aria-pressed="false"></button>
+        </div>
+        <div id="loanBox"></div>
+        <dl id="facts">${factsHtml(a)}</dl>
+        <div id="valueBox"></div>
         ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}
         <div class="links">
           ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz${icon('external')}</a>` : ''}
@@ -619,17 +690,116 @@ function renderDetail(id) {
         </div>
         <div class="actions">
           <a class="btn" href="#/edit/${esc(a.id)}">Edit</a>
-          <button id="del" class="btn danger">Delete</button>
+          <button id="del" class="btn danger">${icon('trash')}Delete</button>
         </div>
       </div>
     </div>
+    <section id="tracksBox"></section>
     ${a.photos?.length ? `<h2>Your copy</h2><div class="photos">${a.photos.map((p) => `<img alt="" data-ref="${esc(p)}">`).join('')}</div>` : ''}`;
   observeImages();
-  $('[data-loc]')?.addEventListener('click', (e) => { libState.loc = e.currentTarget.dataset.loc; libState.q = ''; libState.format = ''; });
+  const here = () => location.hash === `#/album/${id}`;
+  const cur = () => lib.get(id);
+  const update = async (patch) => { const x = cur(); if (x) await lib.save({ ...x, ...patch }); };
+  const wireLoc = () => $('[data-loc]')?.addEventListener('click', (e) => { libState.loc = e.currentTarget.dataset.loc; libState.q = ''; libState.format = ''; libState.flag = ''; });
+  wireLoc();
+
+  // rating + favourite
+  const drawRating = () => {
+    const x = cur(); if (!x) return;
+    $('.stars').innerHTML = [1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${(x.rating || 0) >= n ? 'on' : ''}" aria-label="${n} star${n > 1 ? 's' : ''}" aria-pressed="${x.rating === n}">${icon('star')}</button>`).join('');
+    $$('[data-star]').forEach((b) => b.addEventListener('click', async () => {
+      const n = +b.dataset.star;
+      await update({ rating: cur().rating === n ? 0 : n }); // tap the same star again to clear
+      drawRating();
+    }));
+    const fav = $('#fav');
+    fav.className = `fav-btn ${x.fav ? 'on' : ''}`;
+    fav.setAttribute('aria-pressed', String(!!x.fav));
+    fav.innerHTML = `${icon('heart')}Favourite`;
+  };
+  $('#fav').addEventListener('click', async () => { await update({ fav: !cur().fav }); drawRating(); });
+  drawRating();
+
+  // lending
+  const drawLoan = (editing = false) => {
+    const x = cur(); if (!x) return;
+    const box = $('#loanBox');
+    if (x.loan) {
+      box.innerHTML = `<div class="notice loan">${icon('lend')}<span>Lent to <b>${esc(x.loan.to)}</b> · ${lentFor(x.loan.since)}${lentFor(x.loan.since) === 'today' ? '' : ' ago'}</span>
+        <button class="btn small" id="returned">Returned</button></div>`;
+      $('#returned').addEventListener('click', async () => { const { loan, ...rest } = cur(); await lib.save({ ...rest, lastBorrower: loan.to }); toast('Marked as returned', 'ok'); drawLoan(); });
+    } else if (editing) {
+      box.innerHTML = `<form class="inline loan-form" id="loanForm">
+          <input id="loanTo" list="borrowerList" placeholder="Who has it?" required autocomplete="off">
+          <datalist id="borrowerList">${borrowers().map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
+          <button class="btn primary">Lend</button><button type="button" class="btn ghost" id="loanX">Cancel</button></form>`;
+      $('#loanTo').focus();
+      $('#loanX').addEventListener('click', () => drawLoan());
+      $('#loanForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const to = $('#loanTo').value.trim();
+        if (!to) return;
+        await update({ loan: { to, since: new Date().toISOString() } });
+        toast(`Lent to ${to}`, 'ok');
+        drawLoan();
+      });
+    } else {
+      box.innerHTML = `<button class="btn small ghost" id="lend">${icon('lend')}Lend it out</button>`;
+      $('#lend').addEventListener('click', () => drawLoan(true));
+    }
+  };
+  drawLoan();
+
+  // value (Discogs Marketplace)
+  const drawValue = (busy = false) => {
+    const x = cur(); if (!x) return;
+    const token = settings.get().discogsToken;
+    const box = $('#valueBox');
+    const v = x.value;
+    const canCheck = token && (x.discogsId || x.barcode);
+    if (!v && !canCheck) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="value-row">${icon('tag')}<span>${busy ? '<span class="spinner"></span> Checking Discogs…'
+      : v?.amount ? `About <b>${money(v.amount, v.currency)}</b> <span class="muted small">· cheapest of ${v.forSale} for sale on Discogs, ${new Date(v.at).toLocaleDateString()}</span>`
+        : v ? `<span class="muted">None for sale on Discogs (${new Date(v.at).toLocaleDateString()})</span>` : '<span class="muted">What’s it worth?</span>'}</span>
+      ${canCheck && !busy ? `<button class="btn small ghost" id="valBtn">${v ? 'Recheck' : 'Check Discogs'}</button>` : ''}</div>`;
+    $('#valBtn')?.addEventListener('click', async () => {
+      drawValue(true);
+      try {
+        let y = cur();
+        let did = y.discogsId;
+        if (!did) {
+          const hits = await lookup.discogsByBarcode(y.barcode, token);
+          did = (hits.find((h) => h.format === y.format) || hits[0])?.discogsId;
+          if (!did) { toast('Discogs doesn’t know this barcode', 'err'); drawValue(); return; }
+        }
+        const value = await lookup.discogsValue(did, token);
+        y = cur();
+        await lib.save({ ...y, discogsId: y.discogsId || did, value });
+      } catch (e) { toast(e.message, 'err'); }
+      if (here()) drawValue();
+    });
+  };
+  drawValue();
+
+  // tracklist / running time
+  const drawTracks = (busy = false) => {
+    const x = cur(); if (!x) return;
+    $('#tracksBox').innerHTML = tracksHtml(x, busy);
+    $('#retryTracks')?.addEventListener('click', () => loadTracks());
+  };
+  const loadTracks = async () => {
+    drawTracks(true);
+    await fetchDetails(cur());
+    if (!here()) return;
+    drawTracks();
+    $('#facts').innerHTML = factsHtml(cur());
+    wireLoc();
+  };
+  if (!a.detailsAt && navigator.onLine) loadTracks(); else drawTracks();
+
   $('#del').addEventListener('click', async () => {
-    if (!confirm(`Delete “${a.title}” from your library? Its images go to the Google Drive trash.`)) return;
     await lib.remove(a.id);
-    toast('Deleted');
+    toast(`Moved “${a.title}” to the trash`, '', { label: 'Undo', icon: 'undo', run: async () => { await lib.restore(a.id); toast('Restored', 'ok'); } });
     go('/');
   });
 }
@@ -799,6 +969,14 @@ async function renderSettings() {
           <button class="btn small ghost" data-rename="${esc(l)}">Rename</button></li>`).join('')}</ul>`
         : '<p class="muted small">No locations yet. Set one on the Add screen (it sticks while you scan a whole shelf) or when editing an item.</p>'}
     </section>
+    <section class="panel" id="trash">
+      <h2>${icon('trash')} Trash <span class="muted small">· ${lib.trashed().length}</span></h2>
+      ${lib.trashed().length ? `<p class="muted small">Deleted items wait here for 30 days, then they're gone for good.</p>
+        <ul class="loclist">${lib.trashed().map((a) => `<li><span>${esc(a.title)} <span class="muted">· ${esc(a.artist)} · ${badge(a.format)}</span></span>
+          <button class="btn small" data-restore="${esc(a.id)}">${icon('undo')}Restore</button></li>`).join('')}</ul>
+        <button id="emptyTrash" class="btn danger wide">${icon('trash')}Empty trash now</button>`
+        : '<p class="muted small">Empty. Deleted items wait here for 30 days.</p>'}
+    </section>
     <section class="panel">
       <h2>Backup</h2>
       <p class="muted">${lib.all().length} items.</p>
@@ -826,6 +1004,14 @@ async function renderSettings() {
   $('#clientId').addEventListener('change', async (e) => {
     settings.set({ clientId: e.target.value.trim() });
     await drive.prepare(settings.get().clientId).catch((err) => toast(err.message, 'err'));
+  });
+  $$('[data-restore]').forEach((b) => b.addEventListener('click', async () => { await lib.restore(b.dataset.restore); toast('Restored', 'ok'); renderSettings(); }));
+  $('#emptyTrash')?.addEventListener('click', async () => {
+    const n = lib.trashed().length;
+    if (!confirm(`Delete ${n} item${n > 1 ? 's' : ''} for good? This can't be undone. Their photos go to the Google Drive trash.`)) return;
+    for (const a of lib.trashed()) await lib.purge(a.id);
+    toast('Trash emptied', 'ok');
+    renderSettings();
   });
   $('#conn')?.addEventListener('click', connectDrive);
   $('#syncNow')?.addEventListener('click', () => lib.sync());

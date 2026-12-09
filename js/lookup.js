@@ -139,6 +139,60 @@ async function discogsFetch(path, token) {
   return res.json();
 }
 
+// --- Extra details, fetched on demand: tracklists, running times, market value ---
+const clock = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '');
+const toSec = (dur) => { const p = String(dur || '').split(':').map(Number); return p.some(isNaN) || !dur ? 0 : p.reduce((t, n) => t * 60 + n, 0); };
+
+// Tracklist from a MusicBrainz release. Returns { tracks: [{ side, n, title, len }], runtime (minutes) }.
+export async function mbTracks(mbid) {
+  const r = await mbFetch(`${MB}/release/${encodeURIComponent(mbid)}?inc=recordings&fmt=json`);
+  const media = r.media || [];
+  let total = 0;
+  const tracks = media.flatMap((m, i) => (m.tracks || []).map((t) => {
+    total += (t.length || 0) / 1000;
+    return { side: media.length > 1 ? `${m.format || 'Disc'} ${m.position || i + 1}` : '', n: t.number || String(t.position), title: t.title, len: clock((t.length || 0) / 1000) };
+  }));
+  return { tracks, runtime: total ? Math.round(total / 60) : null };
+}
+
+// Tracklist from a Discogs release (a token is optional here).
+export async function discogsTracks(id, token) {
+  const res = await fetch(`${DISCOGS}/releases/${encodeURIComponent(id)}${token ? `?token=${encodeURIComponent(token)}` : ''}`);
+  if (!res.ok) throw new Error(`Discogs error ${res.status}`);
+  const r = await res.json();
+  let total = 0;
+  let side = '';
+  const tracks = [];
+  for (const t of r.tracklist || []) {
+    if (t.type_ === 'heading') { side = t.title; continue; }
+    if (t.type_ !== 'track') continue;
+    total += toSec(t.duration);
+    tracks.push({ side, n: t.position || '', title: t.title, len: t.duration || '' });
+  }
+  return { tracks, runtime: total ? Math.round(total / 60) : null };
+}
+
+// A film's running time from Wikidata (property P2047), via its Wikipedia article.
+export async function filmRuntime(wikiTitle) {
+  const u = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&prop=pageprops&ppprop=wikibase_item&redirects=1'
+    + `&titles=${encodeURIComponent(wikiTitle)}`;
+  const page = Object.values((await (await fetch(u)).json()).query?.pages || {})[0];
+  const q = page?.pageprops?.wikibase_item;
+  if (!q) return { runtime: null };
+  const w = await (await fetch(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims&ids=${q}`)).json();
+  const v = w.entities?.[q]?.claims?.P2047?.[0]?.mainsnak?.datavalue?.value;
+  if (!v) return { runtime: null };
+  const n = Math.abs(parseFloat(v.amount));
+  const minutes = /Q11574$/.test(v.unit) ? n / 60 : /Q25235$/.test(v.unit) ? n * 60 : n; // seconds, hours, else minutes
+  return { runtime: Math.round(minutes) || null };
+}
+
+// What copies sell for: the lowest current Discogs Marketplace listing (in the token owner's currency).
+export async function discogsValue(id, token) {
+  const s = await discogsFetch(`/marketplace/stats/${encodeURIComponent(id)}`, token);
+  return { amount: s.lowest_price?.value ?? null, currency: s.lowest_price?.currency || '', forSale: s.num_for_sale || 0, at: new Date().toISOString() };
+}
+
 // Key check: returns the Discogs username the token belongs to.
 export async function discogsCheck(token) {
   try {

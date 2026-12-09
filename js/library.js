@@ -15,8 +15,9 @@ export function onChange(fn) { listeners.add(fn); return () => listeners.delete(
 function emit() { listeners.forEach((fn) => fn(state)); }
 
 export function getState() { return state; }
-export function all() { return state.albums.filter((a) => !a.deleted); }
-export function get(id) { return state.albums.find((a) => a.id === id && !a.deleted); }
+export function all() { return state.albums.filter((a) => !a.deleted && !a.trashedAt); }
+export function get(id) { return state.albums.find((a) => a.id === id && !a.deleted && !a.trashedAt); }
+export function trashed() { return state.albums.filter((a) => !a.deleted && a.trashedAt).sort((x, y) => y.trashedAt.localeCompare(x.trashedAt)); }
 export function findByBarcode(code) {
   const c = normBarcode(code);
   if (!c) return [];
@@ -36,6 +37,9 @@ export async function load() {
   state.albums = (await kv.get('albums')) || [];
   state.lastSync = (await kv.get('lastSync')) || null;
   emit();
+  // Items stay in the trash for 30 days.
+  const cutoff = new Date(Date.now() - 30 * 864e5).toISOString();
+  for (const a of trashed()) if (a.trashedAt < cutoff) await purge(a.id);
 }
 
 // When a different Google account signs in on this device, drop the previous
@@ -81,7 +85,19 @@ export async function save(album) {
   return rec;
 }
 
+// Delete = move to AART's trash. Restorable for 30 days, on every device.
 export async function remove(id) {
+  const a = state.albums.find((x) => x.id === id);
+  if (a) await save({ ...a, trashedAt: new Date().toISOString() });
+}
+
+export async function restore(id) {
+  const a = state.albums.find((x) => x.id === id);
+  if (a?.trashedAt) { const { trashedAt, ...rest } = a; await save(rest); }
+}
+
+// Gone for good: tombstone the entry and send its images to the Drive trash.
+export async function purge(id) {
   const i = state.albums.findIndex((a) => a.id === id);
   if (i < 0) return;
   const old = state.albums[i];

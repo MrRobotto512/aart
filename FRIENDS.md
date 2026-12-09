@@ -60,7 +60,7 @@ and your other devices pick them up. You can skip them and add them later.
 
 ## Where things are
 
-Type a location under **📍 Putting these on** on the Add screen (for example "Living room · Shelf 2"
+Type a location under **Putting these on** on the Add screen (for example "Living room · Shelf 2"
 or "Box 3"). It sticks, so you can scan a whole shelf in a row. Filter the library by location,
 and when you scan something you already own, AART tells you where it is. Rename locations in **Settings**.
 
@@ -68,6 +68,17 @@ and when you scan something you already own, AART tells you where it is. Rename 
 
 **Library → 3D shelf** shows your collection as real cases (jewel cases, sleeves, tapes, keep cases).
 Swipe, drag, scroll or use the arrow keys; tap the front case to flip it over, **Open** for details.
+
+Open anything to rate it, mark it a favourite, see its tracklist or running time, or **Lend it out**
+(tap **Returned** when it comes back).
+
+## Stats and sharing
+
+**Stats** shows what you own by format, decade and artist, what's lent out, anything you own twice,
+and roughly what it's worth on Discogs. **Share my collection** makes a web page of your covers and
+list that you can text or email to a friend.
+
+Deleted something by mistake? Tap **Undo**, or find it in **Settings → Trash** for 30 days.
 
 ## Sharing a device
 

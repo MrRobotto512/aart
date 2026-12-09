@@ -30,15 +30,25 @@ Then follow **[Getting started](FRIENDS.md)**: connect your Google Drive and add
 - **Bulk:** paste or scan a whole stack of barcodes. Clear matches are added automatically; anything unclear waits for you.
 - **Your copy:** add a photo of your actual copy next to the official artwork, and use it as the cover if you like.
 
-**Five formats**
+**Six formats**
 - Vinyl, CD, cassette, DVD, Blu-ray and 4K Blu-ray, each with its own colour label and its own case shape on the 3D shelf.
 - Music details come from MusicBrainz and the Cover Art Archive, with Discogs as a fallback.
 - Films come from Wikipedia: poster, director and year.
+- Tracklists and album lengths (MusicBrainz) and film running times (Wikidata) fill in when you open an item.
 
 **Browsing**
 - **Grid** or **3D shelf** (swipe, drag, scroll or use the arrow keys; tap the front case to flip it over).
 - Search across title, artist, label, catalog number, barcode, notes and location.
-- Filter by format or location; sort by artist, title, year, date added or location.
+- Filter by format, location, favourites or what's lent out; sort by artist, title, year, date added, location, rating or value.
+- Rate things out of five stars and mark favourites.
+
+**Lending, stats and value**
+- **Lend it out:** note who borrowed something and when; tap **Returned** when it's back. Stats lists everything that's out and for how long.
+- **Stats:** totals, formats, decades, most-collected artists and where things live.
+- **Owned more than once:** spots titles you have twice, in any format.
+- **Value:** the cheapest copy for sale on the Discogs Marketplace, per item or for the whole collection (needs your Discogs token).
+- **Share your collection:** makes a single read-only web page of your covers and list to send to friends. Locations stay private unless you tick the box.
+- **Undo and trash:** deleting shows an **Undo** button, and deleted items wait in Settings → Trash for 30 days.
 
 **Storage locations**
 - Record where each item lives ("Living room · Shelf 2", "Box 3").
