@@ -7,7 +7,7 @@ const SCHEMA = {
     artist: { type: 'STRING', description: 'Music: main artist or band. Film: director (empty if unknown)' },
     title: { type: 'STRING', description: 'Album or film title' },
     year: { type: 'STRING', description: 'Release year if known, else empty' },
-    format: { type: 'STRING', enum: ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', 'Unknown'] },
+    format: { type: 'STRING', enum: ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', '4K Blu-ray', 'Unknown'] },
     label: { type: 'STRING', description: 'Record label or film studio if visible, else empty' },
     catalogNumber: { type: 'STRING', description: 'Catalog number if visible, else empty' },
     barcode: { type: 'STRING', description: 'Barcode digits if visible, else empty' },
@@ -16,11 +16,12 @@ const SCHEMA = {
   required: ['kind', 'artist', 'title', 'format', 'confidence'],
 };
 
-const PROMPT = `This is a photo of a physical media release: a vinyl record sleeve, a CD case or booklet, an audio cassette, a DVD case or a Blu-ray case.
+const PROMPT = `This is a photo of a physical media release: a vinyl record sleeve, a CD case or booklet, an audio cassette, a DVD case, a Blu-ray case or a 4K Ultra HD Blu-ray case.
 Identify it. Read any text on the cover, spine or back. If text is stylised or missing, use your knowledge of album and film artwork to recognise it.
-Return the title as officially written. For music, artist = the performing artist. For films and TV, artist = the director.
+Return the title as officially written, without edition words like "4K Ultra HD" or "Steelbook". For music, artist = the performing artist. For films and TV, artist = the director.
 Guess the format from the object: square 12" sleeve = Vinyl; jewel case or small digipak = CD; small plastic case with a folded card = Cassette;
-tall case with a blue band or "Blu-ray" logo at the top = Blu-ray; tall black or clear keep case with a "DVD" logo = DVD.
+a "4K Ultra HD", "4K UHD" or "Ultra HD Blu-ray" logo or banner anywhere (usually a black case with a black or silver band at the top) = 4K Blu-ray, even if a regular Blu-ray is also included;
+otherwise a blue case, blue band or "Blu-ray" logo at the top = Blu-ray; a keep case with a "DVD" logo and no Blu-ray logo = DVD.
 If you cannot tell, give your best guess and set confidence to low.`;
 
 async function blobToBase64(blob) {

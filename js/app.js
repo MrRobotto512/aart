@@ -14,7 +14,7 @@ const view = $('#view');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const { FORMATS, isVideo } = lookup;
-const FMT_CLASS = { Vinyl: 'vinyl', CD: 'cd', Cassette: 'cass', DVD: 'dvd', 'Blu-ray': 'bd' };
+const FMT_CLASS = { Vinyl: 'vinyl', CD: 'cd', Cassette: 'cass', DVD: 'dvd', 'Blu-ray': 'bd', '4K Blu-ray': 'uhd' };
 const fmtClass = (f) => FMT_CLASS[f] || '';
 const creatorLabel = (f) => (isVideo(f) ? 'Director' : 'Artist');
 const fmtOptions = (selected, anyLabel) => (anyLabel !== undefined ? `<option value="">${anyLabel}</option>` : '')
@@ -284,7 +284,7 @@ function renderAdd() {
           ${s.photoUrl ? `<img class="snap" src="${s.photoUrl}" alt="Your photo">` : ''}
           <button id="snap" class="btn primary wide">📷 ${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
           <label class="btn wide">Choose an existing photo<input id="pickFile" type="file" accept="image/*" hidden></label>
-          <p class="hint">Works for records, CDs, tapes, DVDs and Blu-rays: Gemini reads the cover, then we look it up.</p>
+          <p class="hint">Works for records, CDs, tapes, DVDs, Blu-rays and 4K discs: Gemini reads the cover, then we look it up.</p>
         </div>` : ''}
       ${s.mode === 'text' || (s.mode === 'photo' && (s.artist || s.title)) ? `
         <form id="txtForm" class="stack">
@@ -315,12 +315,14 @@ function renderAdd() {
   $('#pickFile')?.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) identifyPhoto(f); });
   $('#txtForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
+    localStorage.setItem('aart.lastSearchFormat', $('#fmt').value);
     textSearch({ artist: $('#artist').value.trim(), title: $('#title').value.trim(), format: $('#fmt').value });
   });
   $$('#results [data-pick]').forEach((b) => b.addEventListener('click', () => pickCandidate(s.candidates[+b.dataset.pick])));
   $('#manual')?.addEventListener('click', () => pickCandidate(null));
   $$('[data-switch]').forEach((b) => b.addEventListener('click', () => {
-    Object.assign(addState, { mode: b.dataset.switch, candidates: null, errors: [] });
+    // Films rarely match by barcode; reuse the last format searched (handy when shelving a stack of 4K discs).
+    Object.assign(addState, { mode: b.dataset.switch, candidates: null, errors: [], format: addState.format || localStorage.getItem('aart.lastSearchFormat') || '' });
     renderAdd();
     if (b.dataset.switch === 'photo') $('#snap')?.click();
   }));

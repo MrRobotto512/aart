@@ -12,6 +12,7 @@ const SHAPES = {
   Cassette: { w: 128, h: 200, d: 30, cls: 'cass' },
   DVD: { w: 176, h: 248, d: 20, cls: 'dvd' },
   'Blu-ray': { w: 184, h: 232, d: 16, cls: 'bd' },
+  '4K Blu-ray': { w: 184, h: 232, d: 16, cls: 'uhd' },
 };
 const DEFAULT_SHAPE = { w: 210, h: 210, d: 12, cls: 'other' };
 
@@ -24,7 +25,7 @@ function caseHtml(a, shape, s) {
   const W = Math.round(shape.w * s), H = Math.round(shape.h * s), D = Math.max(3, Math.round(shape.d * s));
   const art = `<div class="art" style="--h:${hue(a.artist + a.title)}"><span class="ph">${esc(((a.artist || '?')[0] || '?') + ((a.title || '')[0] || ''))}</span><img alt="" draggable="false"></div>`;
   const spine = `<span>${esc(a.artist ? `${a.artist} — ${a.title}` : a.title)}</span>`;
-  const band = shape.cls === 'bd' ? '<div class="band">Blu-ray Disc</div>' : shape.cls === 'dvd' ? '<div class="band">DVD</div>' : '';
+  const band = shape.cls === 'bd' ? '<div class="band">Blu-ray Disc</div>' : shape.cls === 'uhd' ? '<div class="band">4K Ultra HD</div>' : shape.cls === 'dvd' ? '<div class="band">DVD</div>' : '';
   const details = [a.year, a.label, a.catno, a.country].filter(Boolean).map(esc).join(' · ');
   return `<div class="box" style="--w:${W}px;--h:${H}px;--d:${D}px">
       ${shape.cls === 'vinyl' ? '<div class="record"></div>' : ''}

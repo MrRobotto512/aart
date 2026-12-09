@@ -26,12 +26,13 @@ function mbFetch(url) {
   return run;
 }
 
-export const FORMATS = ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray'];
-export const isVideo = (format) => format === 'DVD' || format === 'Blu-ray';
+export const FORMATS = ['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', '4K Blu-ray'];
+export const isVideo = (format) => format === 'DVD' || format === 'Blu-ray' || format === '4K Blu-ray';
 
 export function guessFormat(text) {
   const t = String(text || '').toLowerCase();
-  if (/blu-?ray|\bbd\b|uhd/.test(t)) return 'Blu-ray';
+  if (/\b4k\b|uhd|ultra hd/.test(t)) return '4K Blu-ray';
+  if (/blu-?ray|\bbd\b/.test(t)) return 'Blu-ray';
   if (/\bdvd/.test(t)) return 'DVD';
   if (/vinyl|\blp\b|12"|7"|10"/.test(t)) return 'Vinyl';
   if (/cassette|\bcass\b|\bmc\b/.test(t)) return 'Cassette';
@@ -92,7 +93,7 @@ export async function mbSearch({ artist, title, format }) {
   if (format === 'CD') parts.push('format:CD');
   if (format === 'Cassette') parts.push('format:Cassette');
   if (format === 'DVD') parts.push('format:"DVD-Video"');
-  if (format === 'Blu-ray') parts.push('format:Blu-ray');
+  if (format === 'Blu-ray' || format === '4K Blu-ray') parts.push('format:Blu-ray');
   if (!parts.length) return [];
   const data = await mbFetch(`${MB}/release/?query=${encodeURIComponent(parts.join(' AND '))}&fmt=json&limit=20`);
   return (data.releases || []).map(mbCandidate);
@@ -159,7 +160,7 @@ export async function discogsSearch({ artist, title, format }, token) {
   const p = new URLSearchParams({ type: 'release', per_page: '20' });
   if (artist) p.set('artist', artist);
   if (title) p.set('release_title', title);
-  if (format) p.set('format', format === 'Blu-ray' ? 'Blu-ray' : format);
+  if (format) p.set('format', format === '4K Blu-ray' ? 'Blu-ray' : format);
   const data = await discogsFetch(`/database/search?${p}`, token);
   return (data.results || []).map(discogsCandidate);
 }
