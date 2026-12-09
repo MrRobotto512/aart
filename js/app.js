@@ -5,6 +5,7 @@ import * as lookup from './lookup.js';
 import * as gemini from './gemini.js';
 import * as scanner from './scanner.js';
 import * as flow3d from './flow3d.js';
+import { icon } from './icons.js';
 import { kv } from './db.js';
 import { VERSION } from './version.js';
 
@@ -32,7 +33,7 @@ const CONDITIONS = ['', 'Mint (M)', 'Near Mint (NM)', 'Very Good Plus (VG+)', 'V
 function toast(msg, kind = '') {
   const t = document.createElement('div');
   t.className = `toast ${kind}`;
-  t.textContent = msg;
+  t.innerHTML = `${kind === 'err' ? icon('alert') : kind === 'ok' ? icon('check') : ''}<span>${esc(msg)}</span>`;
   $('#toasts').appendChild(t);
   setTimeout(() => t.classList.add('out'), 3200);
   setTimeout(() => t.remove(), 3700);
@@ -179,8 +180,8 @@ function renderLibrary() {
       <div class="chips" role="group" aria-label="Format">${chipsHtml()}</div>
       <div class="row">
         <div class="seg-mini" role="group" aria-label="View">
-          <button data-v="grid" class="${libState.view === 'grid' ? 'on' : ''}">▦ Grid</button>
-          <button data-v="3d" class="${libState.view === '3d' ? 'on' : ''}">◫ 3D shelf</button>
+          <button data-v="grid" class="${libState.view === 'grid' ? 'on' : ''}">${icon('grid')}Grid</button>
+          <button data-v="3d" class="${libState.view === '3d' ? 'on' : ''}">${icon('shelf')}3D shelf</button>
         </div>
         <select id="sort" aria-label="Sort">
           <option value="artist">Artist / director</option><option value="title">Title</option>
@@ -224,7 +225,7 @@ function renderLibrary() {
         ${coverHtml(a)}
         <div class="meta"><div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist)}</div>
         <div class="s">${badge(a.format)}${esc(a.year || '')}</div>
-        ${a.location && !libState.loc ? `<div class="l">📍 ${esc(a.location)}</div>` : ''}</div>
+        ${a.location && !libState.loc ? `<div class="l">${icon('pin')}${esc(a.location)}</div>` : ''}</div>
       </a>`).join('') : `<p class="muted">Nothing matches${libState.q ? ` “${esc(libState.q)}”` : ' these filters'}.</p>`;
     observeImages(grid);
   };
@@ -274,7 +275,7 @@ function renderAdd() {
           <input id="bc" inputmode="numeric" autocomplete="off" placeholder="Scan or type barcode" value="${esc(s.barcode)}">
           <button class="btn primary">Look up</button>
         </form>
-        <button id="camScan" class="btn wide">📷 Scan with camera</button>
+        <button id="camScan" class="btn wide">${icon('barcode')}Scan with camera</button>
         <p class="hint">${isTouch ? 'Point your camera at the barcode on the back.' : 'Your USB/Bluetooth scanner works anywhere in the app — just scan.'}</p>` : ''}
       ${s.mode === 'photo' && !settings.get().geminiKey ? `
         <p>Cover recognition needs your free Gemini key. It takes about a minute to set up.</p>
@@ -282,7 +283,7 @@ function renderAdd() {
       ${s.mode === 'photo' && settings.get().geminiKey ? `
         <div class="photo-pick">
           ${s.photoUrl ? `<img class="snap" src="${s.photoUrl}" alt="Your photo">` : ''}
-          <button id="snap" class="btn primary wide">📷 ${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
+          <button id="snap" class="btn primary wide">${icon('camera')}${s.photoUrl ? 'Retake photo' : 'Photograph the cover'}</button>
           <label class="btn wide">Choose an existing photo<input id="pickFile" type="file" accept="image/*" hidden></label>
           <p class="hint">Works for records, CDs, tapes, DVDs, Blu-rays and 4K discs: Gemini reads the cover, then we look it up.</p>
         </div>` : ''}
@@ -293,9 +294,9 @@ function renderAdd() {
           <input id="artist" placeholder="${isVideo(s.format) ? 'Director (optional)' : 'Artist'}" value="${esc(s.artist)}" autocomplete="off">
           <button class="btn primary">Search</button>
         </form>` : ''}
-      <label class="loc-pick">📍 Putting these on<input id="addLoc" list="locList" placeholder="Location, e.g. Shelf 2 (optional)" value="${esc(stickyLocation())}" autocomplete="off"></label>${locDatalist()}
+      <label class="loc-pick"><span class="lbl">${icon('pin')}Putting these on</span><input id="addLoc" list="locList" placeholder="Location, e.g. Shelf 2 (optional)" value="${esc(stickyLocation())}" autocomplete="off"></label>${locDatalist()}
     </section>
-    ${dupes.length ? `<div class="notice warn"><span>You already have this: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>${d.location ? ` <b>(📍 ${esc(d.location)})</b>` : ''}`).join(', ')}. You can still add another copy.</span></div>` : ''}
+    ${dupes.length ? `<div class="notice warn"><span>You already have this: ${dupes.map((d) => `<a href="#/album/${esc(d.id)}">${esc(d.artist)} — ${esc(d.title)}</a>${d.location ? ` <b class="where">${icon('pin')}${esc(d.location)}</b>` : ''}`).join(', ')}. You can still add another copy.</span></div>` : ''}
     ${s.busy ? `<div class="notice busy"><span class="spinner"></span>${esc(s.busy)}</div>` : ''}
     ${s.errors.length ? `<div class="notice err">${s.errors.map(esc).join('<br>')}</div>` : ''}
     <div id="results">${renderCandidates()}</div>`;
@@ -341,7 +342,7 @@ function renderCandidates() {
   const head = s.candidates.length
     ? `<h2>${s.candidates.length} match${s.candidates.length > 1 ? 'es' : ''} — pick your edition</h2>`
     : `<h2>No matches found</h2>${s.mode === 'barcode' && s.barcode ? `<p class="muted">Films and some tapes aren't in the free barcode databases. Snap the cover or search by title instead; the barcode ${esc(s.barcode)} is kept with it.</p>
-      <div class="inline wrap"><button class="btn primary" data-switch="photo">📷 Photograph the cover</button><button class="btn" data-switch="text">Search by title</button></div>` : ''}`;
+      <div class="inline wrap"><button class="btn primary" data-switch="photo">${icon('camera')}Photograph the cover</button><button class="btn" data-switch="text">Search by title</button></div>` : ''}`;
   return `${head}<div class="cands">${s.candidates.map((c, i) => `
     <button class="cand" data-pick="${i}">
       <div class="thumb"><img alt="" data-src="${esc(c.coverUrl ? c.coverUrl.replace('front-500', 'front-250') : '')}" data-alt="${esc(c.coverFallbackUrl || '')}"></div>
@@ -461,8 +462,8 @@ function renderConfirm() {
         <figure><figcaption>Your copy</figcaption>
           <div id="mine" class="cover big"></div>
           <div class="cam-actions">
-            ${isTouch ? `<label class="btn">📷 Take photo<input id="mineFile" type="file" accept="image/*" capture="environment" hidden></label>`
-              : `<button id="mineCam" class="btn">${camOk ? '📷 Capture <kbd>Space</kbd>' : '📷 Use camera'}</button>
+            ${isTouch ? `<label class="btn">${icon('camera')}Take photo<input id="mineFile" type="file" accept="image/*" capture="environment" hidden></label>`
+              : `<button id="mineCam" class="btn">${camOk ? `${icon('camera')}Capture <kbd>Space</kbd>` : `${icon('camera')}Use camera`}</button>
                  <label class="btn">Upload<input id="mineFile" type="file" accept="image/*" hidden></label>`}
             <button id="mineClear" class="btn ghost" ${draft.photoBlob ? '' : 'hidden'}>Remove</button>
           </div>
@@ -487,7 +488,7 @@ function renderConfirm() {
           <label>Barcode<input name="barcode" inputmode="numeric" value="${esc(a.barcode)}"></label>
           <label>Condition<select name="condition">${CONDITIONS.map((c) => `<option value="${esc(c)}" ${a.condition === c ? 'selected' : ''}>${c || '—'}</option>`).join('')}</select></label>
         </div>
-        <label>📍 Location<input name="location" list="locList" placeholder="Where it lives, e.g. Living room shelf 2, Box 3" value="${esc(a.location || '')}" autocomplete="off"></label>${locDatalist()}
+        <label><span class="lbl">${icon('pin')}Location</span><input name="location" list="locList" placeholder="Where it lives, e.g. Living room shelf 2, Box 3" value="${esc(a.location || '')}" autocomplete="off"></label>${locDatalist()}
         <label>Edition<input name="pressing" placeholder='e.g. 180g reissue, Criterion, steelbook, 4K + Blu-ray' value="${esc(a.pressing)}"></label>
         <label>Notes<textarea name="notes" rows="3">${esc(a.notes)}</textarea></label>
         <div class="actions">
@@ -514,7 +515,7 @@ function renderConfirm() {
     stopInline?.();
     stopInline = null;
     $('#mine').innerHTML = '';
-    if ($('#mineCam')) $('#mineCam').textContent = blob ? '📷 Retake' : '📷 Use camera';
+    if ($('#mineCam')) $('#mineCam').innerHTML = `${icon('camera')}${blob ? 'Retake' : 'Use camera'}`;
     updateConfirmCovers();
   };
   $('#mineFile').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) setPhoto(await scanner.resizeImage(f, 1600, 0.85)); });
@@ -528,7 +529,7 @@ function renderConfirm() {
     box.innerHTML = '<video autoplay muted playsinline></video>';
     try {
       stopInline = await scanner.startCamera($('video', box), { deviceId: settings.get().cameraId, highRes: true });
-      $('#mineCam').innerHTML = '📷 Capture <kbd>Space</kbd>';
+      $('#mineCam').innerHTML = `${icon('camera')}Capture <kbd>Space</kbd>`;
     } catch (e) {
       const msg = e.name === 'NotFoundError' ? 'No camera found. Use Upload instead.'
         : e.name === 'NotAllowedError' ? 'Camera access is blocked. Allow it in your browser, or use Upload.' : e.message;
@@ -583,7 +584,7 @@ async function saveDraft() {
     if (draft.photoBlob) a.photos = [...(a.photos || []), await lib.addImage(draft.photoBlob)];
     await lib.save(a);
     if (draft.isNew && a.location) setStickyLocation(a.location);
-    toast(`Saved ${a.artist} — ${a.title}${a.location ? ` · 📍 ${a.location}` : ''}`, 'ok');
+    toast(`Saved ${a.artist} — ${a.title}${a.location ? ` · ${a.location}` : ''}`, 'ok');
     const r = draft.returnTo;
     if (draft.isNew && r === '/add') resetAdd(addState.mode);
     if (r === '/bulk') bulkResolved(a.barcode);
@@ -603,18 +604,18 @@ function renderDetail(id) {
   const rows = [['Format', a.format], ['Year', a.year], [isVideo(a.format) ? 'Studio' : 'Label', a.label], ['Catalog #', a.catno], ['Country', a.country],
     ['Edition', a.pressing], ['Condition', a.condition], ['Barcode', a.barcode], ['Location', a.location], ['Added', a.addedAt && new Date(a.addedAt).toLocaleDateString()]];
   view.innerHTML = `
-    <a class="back" href="#/">← Library</a>
+    <a class="back" href="#/">${icon('back')}Library</a>
     <div class="detail">
       ${coverHtml(a, isVideo(a.format) ? 'big tall' : 'big')}
       <div>
         <h1>${esc(a.title)}</h1>
         <h2 class="artist">${a.artist && isVideo(a.format) ? '<span class="muted small">Directed by</span> ' : ''}${esc(a.artist)}</h2>
-        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Location' ? `<a href="#/" data-loc="${esc(v)}">📍 ${esc(v)}</a>` : esc(v)}</dd>`).join('')}</dl>
+        <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${k === 'Location' ? `<a href="#/" data-loc="${esc(v)}">${icon('pin')}${esc(v)}</a>` : esc(v)}</dd>`).join('')}</dl>
         ${a.notes ? `<p class="notes">${esc(a.notes)}</p>` : ''}
         <div class="links">
-          ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz ↗</a>` : ''}
-          ${a.wikiTitle ? `<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/${encodeURIComponent(a.wikiTitle.replace(/ /g, '_'))}">Wikipedia ↗</a>` : ''}
-          ${a.discogsId ? `<a target="_blank" rel="noopener" href="https://www.discogs.com/release/${esc(a.discogsId)}">Discogs ↗</a>` : ''}
+          ${a.mbid ? `<a target="_blank" rel="noopener" href="https://musicbrainz.org/release/${esc(a.mbid)}">MusicBrainz${icon('external')}</a>` : ''}
+          ${a.wikiTitle ? `<a target="_blank" rel="noopener" href="https://en.wikipedia.org/wiki/${encodeURIComponent(a.wikiTitle.replace(/ /g, '_'))}">Wikipedia${icon('external')}</a>` : ''}
+          ${a.discogsId ? `<a target="_blank" rel="noopener" href="https://www.discogs.com/release/${esc(a.discogsId)}">Discogs${icon('external')}</a>` : ''}
         </div>
         <div class="actions">
           <a class="btn" href="#/edit/${esc(a.id)}">Edit</a>
@@ -670,7 +671,7 @@ function renderBulk() {
         <button id="addCodes" class="btn">Add to list</button>
         <label class="muted">If format is unknown:
           <select id="bfmt">${fmtOptions(bulk.format, 'Ask me')}</select></label>
-        <label class="muted">📍 Location<input id="bloc" list="locList" placeholder="optional" value="${esc(bulk.location || '')}" autocomplete="off"></label>${locDatalist()}
+        <label class="muted"><span class="lbl">${icon('pin')}Location</span><input id="bloc" list="locList" placeholder="optional" value="${esc(bulk.location || '')}" autocomplete="off"></label>${locDatalist()}
         <button id="run" class="btn primary" ${bulk.running ? 'disabled' : ''}>${bulk.running ? 'Running…' : 'Start lookups'}</button>
         <button id="clearDone" class="btn ghost">Clear finished</button>
       </div>
@@ -682,7 +683,7 @@ function renderBulk() {
         <td><span class="pill">${labels[r.status]}</span></td>
         <td>${esc(r.note || '')}</td>
         <td>${['review', 'missing', 'error'].includes(r.status) ? `<button class="btn small" data-fix="${i}">${r.status === 'review' ? 'Choose' : 'Fix'}</button>` : ''}
-            <button class="btn small ghost" data-rm="${i}" title="Remove">✕</button></td></tr>`).join('')}
+            <button class="btn small ghost" data-rm="${i}" title="Remove" aria-label="Remove">${icon('close')}</button></td></tr>`).join('')}
     </table>`;
   $('#addCodes').addEventListener('click', () => {
     const n = addBulkCodes($('#codes').value);
@@ -770,7 +771,6 @@ async function renderSettings() {
     <section class="panel">
       <h2>Google Drive</h2>
       <p class="muted">${connected ? `Connected${acct ? ` as <b>${esc(acct)}</b>` : ''}. Your library lives in the <b>AART</b> folder in your My Drive.${state.lastSync ? ` Last synced ${new Date(state.lastSync).toLocaleString()}.` : ''}` : 'Not connected — your library is only saved on this device until you connect.'}</p>
-      <label>Google OAuth Client ID<input id="clientId" value="${esc(st.clientId)}" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off"></label>
       <div class="inline">
         ${connected ? '<button id="syncNow" class="btn">Sync now</button><button id="disc" class="btn ghost">Disconnect / switch account</button>' : '<button id="conn" class="btn primary">Connect Google Drive</button>'}
       </div>
@@ -781,6 +781,7 @@ async function renderSettings() {
       ${KEY_DEFS.map((d) => keyCardHtml(d, st[d.field])).join('')}
       <details class="small"><summary class="muted">Advanced</summary>
         <label>Gemini model<input id="gm" value="${esc(st.geminiModel)}" autocomplete="off"></label>
+        <label>Google OAuth Client ID<input id="clientId" value="${esc(st.clientId)}" placeholder="xxxxxxxx.apps.googleusercontent.com" autocomplete="off"></label>
       </details>
     </section>
     <section class="panel">
@@ -794,7 +795,7 @@ async function renderSettings() {
     <section class="panel">
       <h2>Locations</h2>
       ${locations().length ? `<p class="muted small">Rename a location to move everything in it. Clear the name to remove it from those items.</p>
-        <ul class="loclist">${locations().map((l) => `<li><span>📍 ${esc(l)} <span class="muted">· ${lib.all().filter((a) => (a.location || '').trim() === l).length}</span></span>
+        <ul class="loclist">${locations().map((l) => `<li><span class="lbl">${icon('pin')}${esc(l)} <span class="muted">· ${lib.all().filter((a) => (a.location || '').trim() === l).length}</span></span>
           <button class="btn small ghost" data-rename="${esc(l)}">Rename</button></li>`).join('')}</ul>`
         : '<p class="muted small">No locations yet. Set one on the Add screen (it sticks while you scan a whole shelf) or when editing an item.</p>'}
     </section>
@@ -855,11 +856,11 @@ const KEY_DEFS = [
 
 function keyCardHtml(d, value) {
   return `<div class="keycard" data-key="${d.id}">
-    <div class="kc-head"><b>${d.title}</b><span class="kc-status ${value ? 'set' : ''}">${value ? 'Saved' : 'Not set'}</span></div>
+    <div class="kc-head"><h3>${d.title}</h3><span class="kc-status ${value ? 'set' : ''}">${value ? 'Saved' : 'Not set'}</span></div>
     <p class="muted small">${d.why}</p>
     <ol class="kc-steps small">${d.steps.map((s) => `<li>${s}</li>`).join('')}</ol>
     <div class="inline">
-      <a class="btn primary" href="${d.url}" target="_blank" rel="noopener">${d.urlLabel} ↗</a>
+      <a class="btn primary" href="${d.url}" target="_blank" rel="noopener">${d.urlLabel}${icon('external')}</a>
       <button class="btn kc-paste" type="button">Paste</button>
       ${value ? '<button class="btn ghost kc-test" type="button">Test</button><button class="btn ghost kc-clear" type="button">Remove</button>' : ''}
     </div>
@@ -883,7 +884,7 @@ function wireKeyCard(d) {
     if (r.ok) {
       settings.set({ [d.field]: v });
       status.textContent = 'Working'; status.className = 'kc-status ok';
-      show(`✓ ${r.detail}. Saved${drive.isConnected() ? ' to your Drive' : ' on this device'}.`, 'ok');
+      show(`${r.detail}. Saved${drive.isConnected() ? ' to your Drive' : ' on this device'}.`, 'ok');
       toast(`${d.title} saved`, 'ok');
     } else {
       status.textContent = 'Problem'; status.className = 'kc-status bad';

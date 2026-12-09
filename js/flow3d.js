@@ -1,6 +1,7 @@
 // 3D shelf: a cover-flow of real-looking cases (jewel case, sleeve, tape, keep case).
 // Only a window of cases around the current one is in the DOM, so it stays fast with 1000+ items.
 import * as lib from './library.js';
+import { icon } from './icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WINDOW = 8;
@@ -35,7 +36,7 @@ function caseHtml(a, shape, s) {
         <div class="bdt">${esc(a.format || '')}${details ? ` · ${details}` : ''}</div>
         ${a.pressing ? `<div class="bdt">${esc(a.pressing)}</div>` : ''}
         ${a.notes ? `<div class="bn">${esc(a.notes)}</div>` : ''}
-        ${a.location ? `<div class="bdt">📍 ${esc(a.location)}</div>` : ''}
+        ${a.location ? `<div class="bdt">${icon('pin')}${esc(a.location)}</div>` : ''}
         ${a.barcode ? `<div class="bc">${esc(a.barcode)}</div>` : ''}
       </div></div>
       <div class="face side l">${spine}</div>
@@ -100,7 +101,7 @@ function layout() {
   const info = st.root.querySelector('.f3d-info');
   info.innerHTML = a ? `<div class="t">${esc(a.title)}</div><div class="a">${esc(a.artist || '')}</div>
     <div class="s">${esc([a.format, a.year].filter(Boolean).join(' · '))} <span class="muted">· ${index + 1} of ${list.length}</span></div>
-    <div class="inline"><button class="btn small" data-flip>${st.flipped ? 'Show front' : 'Flip over'}</button><a class="btn small primary" href="#/album/${esc(a.id)}">Open</a></div>` : '';
+    <div class="inline"><button class="btn small" data-flip>${icon('flip')}${st.flipped ? 'Show front' : 'Flip over'}</button><a class="btn small primary" href="#/album/${esc(a.id)}">Open</a></div>` : '';
   info.querySelector('[data-flip]')?.addEventListener('click', () => { st.flipped = !st.flipped; layout(); });
   const range = st.root.querySelector('.f3d-range');
   range.max = String(Math.max(0, list.length - 1));
@@ -128,9 +129,9 @@ function build(container) {
     <div class="f3d" tabindex="0" aria-label="3D shelf. Use the arrow keys to browse, Enter to open, Space to flip.">
       <div class="f3d-stage"><div class="f3d-track"></div></div>
       <div class="f3d-nav">
-        <button class="btn small ghost" data-step="-1" aria-label="Previous">‹</button>
+        <button class="btn small ghost" data-step="-1" aria-label="Previous">${icon('back')}</button>
         <input class="f3d-range" type="range" min="0" max="0" value="0" aria-label="Scroll through the shelf">
-        <button class="btn small ghost" data-step="1" aria-label="Next">›</button>
+        <button class="btn small ghost" data-step="1" aria-label="Next">${icon('back', 'flip-x')}</button>
       </div>
       <div class="f3d-info"></div>
     </div>`;

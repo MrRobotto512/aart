@@ -1,6 +1,6 @@
 # AART — your physical media library
 
-Catalogue your **vinyl, CDs, cassettes, DVDs and Blu-rays** from your phone or laptop.
+Catalogue your **vinyl, CDs, cassettes, DVDs, Blu-rays and 4K Ultra HD discs** from your phone or laptop.
 Scan a barcode, snap the cover or search by title, and AART fills in the details and artwork.
 Your library lives in **your own Google Drive**, and you can browse it as a grid or as a 3D shelf of real-looking cases.
 
@@ -31,7 +31,7 @@ Then follow **[Getting started](FRIENDS.md)**: connect your Google Drive and add
 - **Your copy:** add a photo of your actual copy next to the official artwork, and use it as the cover if you like.
 
 **Five formats**
-- Vinyl, CD, cassette, DVD and Blu-ray, each with its own colour label and its own case shape on the 3D shelf.
+- Vinyl, CD, cassette, DVD, Blu-ray and 4K Blu-ray, each with its own colour label and its own case shape on the 3D shelf.
 - Music details come from MusicBrainz and the Cover Art Archive, with Discogs as a fallback.
 - Films come from Wikipedia: poster, director and year.
 
@@ -84,7 +84,7 @@ Then follow **[Getting started](FRIENDS.md)**: connect your Google Drive and add
 
 ### Good to know
 
-- **Movie barcodes:** the free barcode databases mostly cover music. For DVDs and Blu-rays, use **Cover photo** or **Search**; if you scanned the barcode first, AART keeps it with the entry.
+- **Movie barcodes:** the free barcode databases mostly cover music. For DVDs, Blu-rays and 4K discs, use **Cover photo** or **Search**; if you scanned the barcode first, AART keeps it with the entry.
 - **Signing in again:** while the app is in Google's "testing" stage, Google may ask you to reconnect Drive about once a week.
 - **Sharing a device:** **Settings → Disconnect / switch account** clears the previous person's library from that device and loads the new one from their Drive.
 
@@ -110,6 +110,8 @@ Add their Gmail in Google Cloud → **Google Auth Platform → Audience → Test
 | `index.html`, `css/app.css` | App shell and styles |
 | `js/app.js` | Screens and routing |
 | `js/flow3d.js` | 3D shelf |
+| `js/icons.js` | Line icons |
+| `fonts/` | Archivo typeface (SIL Open Font License) |
 | `js/lookup.js` | MusicBrainz, Discogs and Wikipedia lookups |
 | `js/gemini.js` | Cover recognition |
 | `js/drive.js`, `js/library.js` | Google Drive storage and sync |
@@ -121,4 +123,4 @@ Add their Gmail in Google Cloud → **Google Auth Platform → Audience → Test
 Data from [MusicBrainz](https://musicbrainz.org), the [Cover Art Archive](https://coverartarchive.org),
 [Discogs](https://www.discogs.com) and [Wikipedia](https://www.wikipedia.org). Cover recognition by Google Gemini.
 Ideas inspired by [Sleeve](https://github.com/Nicuz/sleeve), [Shelf](https://github.com/dgahagan/shelf)
-and [JewelCase](https://github.com/SkaRift/JewelCase). Artwork in the screenshots belongs to its owners.
+and [JewelCase](https://github.com/SkaRift/JewelCase); design checked with [impeccable](https://github.com/pbakaus/impeccable). Type is [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL). Artwork in the screenshots belongs to its owners.
