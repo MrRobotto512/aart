@@ -372,7 +372,7 @@ function renderCandidates() {
         <div class="d">${[c.year, c.country, c.formatText, c.label, c.catno].filter(Boolean).map(esc).join(' · ')}</div>
         ${c.note ? `<div class="d">${esc(c.note)}</div>` : ''}
       </div>
-      <span class="src">${{ discogs: 'Discogs', wikipedia: 'Wikipedia' }[c.source] || 'MusicBrainz'}</span>
+      <span class="src">${{ discogs: 'Discogs', wikipedia: 'Wikipedia', web: 'Web search' }[c.source] || 'MusicBrainz'}${c.viaWeb && c.source !== 'web' ? ' · barcode via web' : ''}</span>
     </button>`).join('')}</div>
     <button id="manual" class="btn wide">${s.candidates.length ? 'None of these — enter details by hand' : 'Enter details by hand'}</button>`;
 }
@@ -383,8 +383,39 @@ async function lookupBarcode(raw) {
   if (location.hash !== '#/add') { resetAdd('barcode'); go('/add'); }
   Object.assign(addState, { mode: 'barcode', barcode: code, candidates: null, errors: [], busy: `Looking up ${code}…` });
   renderAdd();
-  const { candidates, errors } = await lookup.byBarcode(code, { discogsToken: settings.get().discogsToken });
+  let { candidates, errors } = await lookup.byBarcode(code, { discogsToken: settings.get().discogsToken });
   if (addState.barcode !== code) return;
+  // Not in the barcode databases (most films are not): let Gemini search the web for it, then look the title up.
+  const st = settings.get();
+  if (!candidates.length && st.geminiKey) {
+    Object.assign(addState, { busy: 'Not in the barcode databases. Searching the web with Gemini…' });
+    renderAdd();
+    try {
+      const g = await gemini.identifyBarcode(code, { apiKey: st.geminiKey, model: st.geminiModel });
+      if (addState.barcode !== code) return;
+      if (g) {
+        const format = g.format || '';
+        Object.assign(addState, { title: g.title, artist: g.artist || '', format, busy: `Found “${g.title}”. Looking it up…` });
+        renderAdd();
+        const r = await lookup.search({ title: g.title, artist: g.artist || '', format: format || (g.kind === 'film' ? 'Blu-ray' : '') }, { discogsToken: st.discogsToken });
+        if (addState.barcode !== code) return;
+        candidates = rankCandidates(r.candidates, { title: g.title, format }).map((c) => ({
+          ...c, barcode: code, viaWeb: true,
+          format: format || c.format,
+          formatText: g.edition || c.formatText,
+          label: c.label || g.label || '',
+        }));
+        errors = [];
+        // One exact title match: that's the one (the soundtrack album or a namesake film can wait).
+        const flat = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+        const exact = candidates.filter((c) => flat(c.title) === flat(g.title));
+        if (exact.length === 1) candidates = exact;
+        // Nothing on Wikipedia/MusicBrainz either: offer what Gemini found, without artwork.
+        if (!candidates.length) candidates = [{ source: 'web', viaWeb: true, artist: g.artist || '', title: g.title, year: g.year || '', format, formatText: g.edition || '', label: g.label || '', barcode: code, country: '', catno: '', note: 'Found by web search', coverUrl: null }];
+        else if (candidates.length > 1) candidates = candidates.slice(0, 6);
+      }
+    } catch (e) { errors = [...errors, e.message]; }
+  }
   Object.assign(addState, { candidates, errors, busy: '' });
   if (!candidates.length && !settings.get().discogsToken) addState.errors.push('Not found on MusicBrainz. Add a Discogs token in Settings to also search Discogs.');
   // A single, unambiguous match goes straight to the confirm screen.

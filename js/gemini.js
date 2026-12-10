@@ -96,3 +96,44 @@ async function callModel(blob, apiKey, m) {
     throw new Error('Gemini returned an unreadable answer — try another photo');
   }
 }
+
+// Barcodes the free databases don't know (most films, new releases): ask Gemini to search Google for it.
+// Google Search grounding can't be combined with a JSON schema, so the answer is parsed from text.
+export async function identifyBarcode(code, { apiKey, model }) {
+  if (!apiKey) return null;
+  const prompt = `Search the web for the product with UPC/EAN barcode ${code}. It is a physical music or film release (vinyl, CD, cassette, DVD, Blu-ray or 4K Ultra HD Blu-ray).
+Only answer from search results that mention this exact barcode number. If none do, set "found" to false; never guess.
+Reply with only one JSON object and nothing else:
+{"found": true or false, "kind": "music" or "film", "title": "official title without edition words like 4K Ultra HD, Steelbook or Collector's Edition", "artist": "music: performing artist; film: director", "year": "release year of the album or film", "format": "Vinyl" | "CD" | "Cassette" | "DVD" | "Blu-ray" | "4K Blu-ray", "label": "record label or film studio", "edition": "edition details, e.g. 4K Ultra HD + Blu-ray + Digital"}`;
+  const primary = model || 'gemini-flash-latest';
+  let lastErr;
+  for (const [i, m] of [primary, 'gemini-flash-lite-latest'].entries()) {
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const e = new Error(`Gemini error ${res.status}: ${err.error?.message || res.statusText}`);
+        if (![429, 500, 503].includes(res.status)) throw e;
+        lastErr = e;
+        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+        continue;
+      }
+      const data = await res.json();
+      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      const json = text.match(/\{[\s\S]*\}/)?.[0];
+      if (!json) return null;
+      const out = JSON.parse(json);
+      if (!out.found || !out.title) return null;
+      if (!['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', '4K Blu-ray'].includes(out.format)) out.format = '';
+      return out;
+    } catch (e) {
+      if (e instanceof SyntaxError) return null;
+      throw e;
+    }
+  }
+  throw lastErr;
+}

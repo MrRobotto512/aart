@@ -94,7 +94,7 @@ Then follow **[Getting started](FRIENDS.md)**: connect your Google Drive and add
 
 ### Good to know
 
-- **Movie barcodes:** the free barcode databases mostly cover music. For DVDs, Blu-rays and 4K discs, use **Cover photo** or **Search**; if you scanned the barcode first, AART keeps it with the entry.
+- **Movie barcodes:** the free barcode databases mostly cover music. When they don't know a barcode, AART asks Gemini to search the web for it (uses your Gemini key) and then finds the film on Wikipedia. If that fails too, use **Cover photo** or **Search**; AART keeps the barcode with the entry.
 - **Signing in again:** while the app is in Google's "testing" stage, Google may ask you to reconnect Drive about once a week.
 - **Sharing a device:** **Settings → Disconnect / switch account** clears the previous person's library from that device and loads the new one from their Drive.
 
