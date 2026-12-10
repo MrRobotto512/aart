@@ -105,35 +105,44 @@ export async function identifyBarcode(code, { apiKey, model }) {
 Only answer from search results that mention this exact barcode number. If none do, set "found" to false; never guess.
 Reply with only one JSON object and nothing else:
 {"found": true or false, "kind": "music" or "film", "title": "official title without edition words like 4K Ultra HD, Steelbook or Collector's Edition", "artist": "music: performing artist; film: director", "year": "release year of the album or film", "format": "Vinyl" | "CD" | "Cassette" | "DVD" | "Blu-ray" | "4K Blu-ray", "label": "record label or film studio", "edition": "edition details, e.g. 4K Ultra HD + Blu-ray + Digital"}`;
-  const primary = model || 'gemini-flash-latest';
-  let lastErr;
-  for (const [i, m] of [primary, 'gemini-flash-lite-latest'].entries()) {
+  // Web search has its own small free allowance per model per day, so try several models before giving up.
+  const models = [...new Set([model || 'gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'])];
+  let quotaHits = 0;
+  let lastErr = null;
+  for (const m of models) {
+    let res;
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } }),
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const e = new Error(`Gemini error ${res.status}: ${err.error?.message || res.statusText}`);
-        if (![429, 500, 503].includes(res.status)) throw e;
-        lastErr = e;
-        await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
-        continue;
-      }
-      const data = await res.json();
-      const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-      const json = text.match(/\{[\s\S]*\}/)?.[0];
-      if (!json) return null;
-      const out = JSON.parse(json);
-      if (!out.found || !out.title) return null;
-      if (!['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', '4K Blu-ray'].includes(out.format)) out.format = '';
-      return out;
-    } catch (e) {
-      if (e instanceof SyntaxError) return null;
-      throw e;
+    } catch (e) { lastErr = e; continue; } // offline or blocked: try the next model
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      // Which limit was hit (e.g. search_grounding_request_per_model_per_day) is in the error details.
+      const limits = (err.error?.details || []).flatMap((d) => d.violations || []).map((v) => v.quotaMetric || v.quotaId).filter(Boolean);
+      console.warn(`Gemini ${m} barcode search: ${res.status}`, limits.join(', ') || err.error?.message || '');
+      if (res.status === 429) quotaHits++;
+      if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error(`Gemini error ${res.status}: ${err.error?.message || res.statusText}`);
+      lastErr = new Error(`Gemini error ${res.status}: ${err.error?.message || res.statusText}`);
+      if (res.status === 503 || res.status === 500) await new Promise((r) => setTimeout(r, 1200));
+      continue; // 404 (model not offered), 429, 500, 503: next model
     }
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    const json = text.match(/\{[\s\S]*\}/)?.[0];
+    if (!json) return null;
+    let out;
+    try { out = JSON.parse(json); } catch { return null; }
+    if (!out.found || !out.title) return null;
+    if (!['Vinyl', 'CD', 'Cassette', 'DVD', 'Blu-ray', '4K Blu-ray'].includes(out.format)) out.format = '';
+    return out;
   }
-  throw lastErr;
+  if (quotaHits) {
+    const e = new Error('Gemini’s free web search is used up for today. Snap the cover or search by title instead; the barcode is kept.');
+    e.quota = true;
+    throw e;
+  }
+  throw lastErr || new Error('Gemini web search is unavailable right now');
 }

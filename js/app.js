@@ -272,11 +272,11 @@ function renderLibrary() {
 }
 
 // ---------- add ----------
-const addState = { mode: 'barcode', barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], busy: '', photo: null, photoUrl: null, from: null };
+const addState = { mode: 'barcode', barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], note: '', busy: '', photo: null, photoUrl: null, from: null };
 
 function resetAdd(mode = addState.mode) {
   if (addState.photoUrl) URL.revokeObjectURL(addState.photoUrl);
-  Object.assign(addState, { mode, barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], busy: '', photo: null, photoUrl: null, from: null });
+  Object.assign(addState, { mode, barcode: '', artist: '', title: '', format: '', candidates: null, errors: [], note: '', busy: '', photo: null, photoUrl: null, from: null });
 }
 
 function renderAdd() {
@@ -361,7 +361,7 @@ function renderCandidates() {
   if (!s.candidates) return '';
   const head = s.candidates.length
     ? `<h2>${s.candidates.length} match${s.candidates.length > 1 ? 'es' : ''} — pick your edition</h2>`
-    : `<h2>No matches found</h2>${s.mode === 'barcode' && s.barcode ? `<p class="muted">Films and some tapes aren't in the free barcode databases. Snap the cover or search by title instead; the barcode ${esc(s.barcode)} is kept with it.</p>
+    : `<h2>No matches found</h2>${s.mode === 'barcode' && s.barcode ? `<p class="muted">${s.note ? esc(s.note) : `Films and some tapes aren't in the free barcode databases. Snap the cover or search by title instead; the barcode ${esc(s.barcode)} is kept with it.`}</p>
       <div class="inline wrap"><button class="btn primary" data-switch="photo">${icon('camera')}Photograph the cover</button><button class="btn" data-switch="text">Search by title</button></div>` : ''}`;
   return `${head}<div class="cands">${s.candidates.map((c, i) => `
     <button class="cand" data-pick="${i}">
@@ -381,7 +381,7 @@ async function lookupBarcode(raw) {
   const code = String(raw || '').replace(/\D/g, '');
   if (code.length < 8) { toast('That doesn’t look like a barcode', 'err'); return; }
   if (location.hash !== '#/add') { resetAdd('barcode'); go('/add'); }
-  Object.assign(addState, { mode: 'barcode', barcode: code, candidates: null, errors: [], busy: `Looking up ${code}…` });
+  Object.assign(addState, { mode: 'barcode', barcode: code, candidates: null, errors: [], note: '', busy: `Looking up ${code}…` });
   renderAdd();
   let { candidates, errors } = await lookup.byBarcode(code, { discogsToken: settings.get().discogsToken });
   if (addState.barcode !== code) return;
@@ -414,7 +414,7 @@ async function lookupBarcode(raw) {
         if (!candidates.length) candidates = [{ source: 'web', viaWeb: true, artist: g.artist || '', title: g.title, year: g.year || '', format, formatText: g.edition || '', label: g.label || '', barcode: code, country: '', catno: '', note: 'Found by web search', coverUrl: null }];
         else if (candidates.length > 1) candidates = candidates.slice(0, 6);
       }
-    } catch (e) { errors = [...errors, e.message]; }
+    } catch (e) { if (e.quota) addState.note = e.message; else errors = [...errors, e.message]; }
   }
   Object.assign(addState, { candidates, errors, busy: '' });
   if (!candidates.length && !settings.get().discogsToken) addState.errors.push('Not found on MusicBrainz. Add a Discogs token in Settings to also search Discogs.');
