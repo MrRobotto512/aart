@@ -507,3 +507,10 @@ dialog.sheet .actions { position: static; background: none; padding: 0; }
 .toast .btn.small { margin-left: 6px; }
 @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat-cols { grid-template-columns: 1fr; } }
 @media (max-width: 700px) { .nav a { padding: 5px 6px; } .tile b { font-size: 24px; } }
+
+/* ---- film artwork: tall, never cropped ---- */
+.covers .cover.film { aspect-ratio: 2 / 3; }
+.covers .cover.film img { object-fit: contain; }
+.cover.poster { background: #0d0b0a; }
+.cover.poster::before { content: ""; position: absolute; inset: -12px; background: var(--art, none) center / cover; filter: blur(14px) brightness(.45) saturate(1.2); }
+.cover.poster img { object-fit: contain; }

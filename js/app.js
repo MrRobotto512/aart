@@ -124,12 +124,16 @@ async function loadImg(img) {
   const url = (ref && (await lib.imageUrl(ref))) || remote;
   if (url) {
     img.src = url;
-    img.onload = () => img.classList.add('loaded');
+    img.onload = () => {
+      img.classList.add('loaded');
+      if (img.parentElement?.classList.contains('poster')) img.parentElement.style.setProperty('--art', `url("${img.src}")`);
+    };
     img.onerror = () => { if (remote && img.src !== remote) img.src = remote; };
   }
 }
 
 function coverHtml(a, cls = '') {
+  if (isVideo(a.format) && !cls.includes('tall')) cls += ' poster';
   const initials = esc(((a.artist || '?')[0] || '?') + ((a.title || '')[0] || ''));
   return `<div class="cover ${cls}"><span class="ph">${initials}</span>
     <img alt="" data-ref="${esc(a.cover || '')}" data-remote="${esc(a.coverRemote || '')}"></div>`;
@@ -477,7 +481,7 @@ function pickCandidate(c) {
     candidate: c,
     coverBlob: null, coverState: c?.coverUrl ? 'loading' : 'none',
     photoBlob: addState.photo || null, // the cover photo used for recognition doubles as "your copy"
-    useMine: false,
+    useMine: !!addState.photo && isVideo(base.format || addState.format), // films: your case photo beats the cinema poster
     isNew: true,
     returnTo: addState.from || '/add',
   };
@@ -509,9 +513,9 @@ function renderConfirm() {
     <h1>${draft.isNew ? 'Confirm & save' : 'Edit'}</h1>
     <div class="confirm">
       <div class="covers">
-        <figure><figcaption>Official artwork</figcaption><div id="official" class="cover big"></div></figure>
+        <figure><figcaption>Official artwork</figcaption><div id="official" class="cover big ${isVideo(a.format) ? 'film' : ''}"></div></figure>
         <figure><figcaption>Your copy</figcaption>
-          <div id="mine" class="cover big"></div>
+          <div id="mine" class="cover big ${isVideo(a.format) ? 'film' : ''}"></div>
           <div class="cam-actions">
             ${isTouch ? `<label class="btn">${icon('camera')}Take photo<input id="mineFile" type="file" accept="image/*" capture="environment" hidden></label>`
               : `<button id="mineCam" class="btn">${camOk ? `${icon('camera')}Capture <kbd>Space</kbd>` : `${icon('camera')}Use camera`}</button>
@@ -556,13 +560,16 @@ function renderConfirm() {
     $('#creatorLbl').textContent = creatorLabel(r.value);
     $('#labelLbl').textContent = isVideo(r.value) ? 'Studio' : 'Label';
     form.artist.required = !isVideo(r.value);
+    $$('.covers .cover').forEach((c) => c.classList.toggle('film', isVideo(r.value))); // posters and cases are tall
   }));
   $('#cancel').addEventListener('click', () => { const r = draft.returnTo; draft = null; go(r); });
   const setPhoto = (blob) => {
     draft.photoBlob = blob;
     $('#mineClear').hidden = !blob;
     $('#useMineWrap').hidden = !blob;
-    if (blob && draft.coverState === 'none') { draft.useMine = true; $('#useMine').checked = true; }
+    // Films: the official art is the cinema poster, which rarely matches the disc's case, so prefer the photo.
+    const filmNow = isVideo($('input[name=format]:checked')?.value);
+    if (blob && (draft.coverState === 'none' || filmNow)) { draft.useMine = true; $('#useMine').checked = true; }
     stopInline?.();
     stopInline = null;
     $('#mine').innerHTML = '';
